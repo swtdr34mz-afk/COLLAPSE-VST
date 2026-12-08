@@ -1734,6 +1734,60 @@ void eng_init(void)
 
 #define BLK_MAX 256u
 float ibuf[NINST][BLK_MAX];
+/* ---------------------------------------------------------- the plugin's sound --- */
+/* STEREO: a second microphone on each body, somewhere else on it (the ring's far side, the plate's other modes, the
+ * string's other end): the difference between the two, as the side of a mid/side pair. width 0: the FM-1's mono
+ * bodies exactly. */
+float sbuf[NINST][BLK_MAX];
+float width = 0.0f;
+void eng_width(float w) { width = w; }
+float side_mic(int t)
+{
+    inst_state_t *st = &S[t];
+    switch (t) {
+    case I_KICK: { const head_t *h = &st->body.k.h; return h->mic_ring * (h->v[(h->m_mass + 3) % KR] - h->v[h->m_mass]) * 1.4f; }
+    case I_SNARE: {
+        const snare_body_t *b = &st->body.s;
+        float w = 0.0f;
+        for (int i = 0; i < NW; i++)
+            w += (i & 1) ? b->wv[i] : -b->wv[i];
+        return 0.5f * (b->h.v[(b->h.m_mass + 3) % KR] - b->h.v[b->h.m_mass]) + w * (4.0f / NW) * b->snap * 0.8f;
+    }
+    case I_HATS: {
+        const hats_body_t *b = &st->body.h;
+        float m = 0.0f;
+        for (int i = 0; i < NP; i++)
+            m += b->v[i] * (PLATE_MIC[(i + 3) % NP] - PLATE_MIC[i]);
+        return m * b->ring * 0.6f;
+    }
+    case I_GLITCH: return -1.1f * st->body.g.v1;
+    case I_PERC: return st->body.p.v[2] * 0.9f - st->body.p.v[1] * 0.7f;
+    case I_BASS: {
+        const bass_body_t *b = &st->body.b;
+        const int j = juce_clamp_int((int)b->mic, 1, NS - 2);
+        return (b->v[NS - 1 - j] - b->v[j]) * 1.6f;
+    }
+    case I_PLATE: {
+        const plate_body_t *b = &st->body.pl;
+        float m = 0.0f;
+        for (int i = 0; i < NG; i++)
+            m += b->v[i] * (PG_MIC[(i + 5) % NG] - PG_MIC[i]);
+        return m * 0.7f;
+    }
+    default: { const string_body_t *b = &st->body.st; return (b->v[2] - b->v[NT - 3]) * 2.6f; }
+    }
+}
+static int juce_clamp_int(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+/* SPACE (hq): instead of the FM-1's small room (four combs, two all-passes: what its chip could do), eight lines fed
+ * back through a Householder matrix, damped as the old one was, decorrelated left and right: dense, dark, wide. */
+bool hqSpace = false;
+void eng_hq_space(bool on) { hqSpace = on; }
+#define FDN_N 8
+#define FDN_LEN 4096u
+float fdn_buf[FDN_N][FDN_LEN];
+uint32_t fdn_w = 0;
+float fdn_lp[FDN_N];
+float fdn_mod = 0.0f;
 uint32_t blk_n;
 float couple;                     /* how hard the bodies shake each other (CHAOS) */
 
@@ -2021,7 +2075,7 @@ void render_inst(int t)
     /* asleep (silent a while, nothing struck, nothing pushing it): not computed at all */
     if (s->quiet >= SLEEP_BLOCKS && !nev[t] && pmax < 1e-6f && EXC[t].left <= 0.0f && EXC[t].env <= 0.0f) {
         for (i = 0; i < n; i++)
-            out[i] = 0.0f;
+            out[i] = 0.0f, sbuf[t][i] = 0.0f;
         s->peak = 0.0f;
         return;
     }
@@ -2058,6 +2112,7 @@ void render_inst(int t)
         case I_PLATE: y = plate_body_sample(&s->body.pl, push); break;
         default: y = string_body_sample(&s->body.st, push); break;
         }
+        sbuf[t][i] = width > 0.0f ? side_mic(t) : 0.0f;
         if (fm_fabsf(y) > 1.5f)          /* (a safety: whatever a body does, never far over full scale) */
             y = 1.5f * fm_tanhf(y * (1.0f / 1.5f));
         if (fx_on)
@@ -2169,14 +2224,17 @@ void eng_render(float *outL, float *outR, float *const *dry, uint32_t n, float g
             float y = ibuf[t][i];
             if (y == 0.0f)
                 continue;
+            float sd = width > 0.0f ? fm_tanhf(sbuf[t][i]) * width : 0.0f;   /* (the second microphone: the side) */
             if (t == I_BASS)
-                y *= duck;
+                y *= duck, sd *= duck * 0.4f;     /* (the bass stays mostly in the middle) */
+            if (t == I_KICK)
+                sd *= 0.3f;                      /* (and the kick) */
             if (dry) {
-                dry[2 * t][i] = y * gl[t];
-                dry[2 * t + 1][i] = y * gr[t];
+                dry[2 * t][i] = (y + sd) * gl[t];
+                dry[2 * t + 1][i] = (y - sd) * gr[t];
             }
-            L += y * gl[t];
-            R += y * gr[t];
+            L += (y + sd) * gl[t];
+            R += (y - sd) * gr[t];
             rv += y * SEND[t];
         }
         if (fx.ret > 0.0f) {             /* the reverb: pre-delay, four combs, two all-passes a side */
@@ -2186,12 +2244,37 @@ void eng_render(float *outL, float *outR, float *const *dry, uint32_t n, float g
             in = rv_pre[pr];
             if (++fx.pi >= PRE_N)
                 fx.pi = 0;
+            if (hqSpace) {                   /* the eight lines */
+                static const uint32_t LEN[FDN_N] = {1499u, 1873u, 2069u, 2399u, 2687u, 2999u, 3301u, 3607u};
+                float y[FDN_N], sum = 0.0f;
+                fdn_mod += 0.00011f;
+                if (fdn_mod > 1.0f)
+                    fdn_mod -= 1.0f;
+                for (uint32_t k = 0; k < FDN_N; k++) {
+                    const float m = k < 2 ? 6.0f * fm_sin_turns(fdn_mod + 0.5f * (float)k) : 0.0f;   /* (two lines drift: no ringing) */
+                    const float rp = (float)fdn_w - (float)LEN[k] + m + (float)FDN_LEN;
+                    const uint32_t r0 = (uint32_t)rp;
+                    const float fr = rp - (float)r0;
+                    const float a = fdn_buf[k][r0 & (FDN_LEN - 1u)], b = fdn_buf[k][(r0 + 1u) & (FDN_LEN - 1u)];
+                    fdn_lp[k] = (a + fr * (b - a)) + fx.damp * (fdn_lp[k] - (a + fr * (b - a)));
+                    y[k] = fdn_lp[k];
+                    sum += y[k];
+                }
+                sum *= 2.0f / FDN_N;
+                const float fb = fm_minf(fx.fb + 0.03f, 0.95f);
+                for (uint32_t k = 0; k < FDN_N; k++)
+                    fdn_buf[k][fdn_w] = in * ((k & 1) ? 0.55f : -0.55f) + fb * (y[k] - sum);
+                fdn_w = (fdn_w + 1u) & (FDN_LEN - 1u);
+                L += 0.55f * (y[0] - y[3] + y[4] - y[7] + 0.5f * y[2]) * fx.ret * duck;
+                R += 0.55f * (y[1] - y[2] + y[5] - y[6] + 0.5f * y[3]) * fx.ret * duck;
+            } else {
             c0 = comb(rv_comb0, 1116u, &fx.ci[0], &fx.cf[0], in);
             c1 = comb(rv_comb1, 1188u, &fx.ci[1], &fx.cf[1], in);
             c2 = comb(rv_comb2, 1277u, &fx.ci[2], &fx.cf[2], in);
             c3 = comb(rv_comb3, 1356u, &fx.ci[3], &fx.cf[3], in);
             L += allpass(rv_ap1, 441u, &fx.ai[1], allpass(rv_ap0, 556u, &fx.ai[0], c0 + c2 - 0.3f * c1)) * fx.ret * duck;
             R += allpass(rv_ap3, 464u, &fx.ai[3], allpass(rv_ap2, 579u, &fx.ai[2], c1 + c3 - 0.3f * c2)) * fx.ret * duck;
+            }
         }
         if (fx.d_g > 1.01f) {            /* DRIVE: the whole beat into a tanh */
             L = fm_tanhf(L * fx.d_g) * fx.d_norm;

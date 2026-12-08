@@ -14,7 +14,7 @@ using namespace collapse;
 using P = juce::Point<float>;
 using R = juce::Rectangle<float>;
 
-static const char *const TAB_NAME[Panel::NTABS] = {"SOUND", "ENGINE", "EXCITE", "MOTION", "WEB", "MASTER", "MUTATE", "CLOCK"};
+static const char *const TAB_NAME[Panel::NTABS] = {"SOUND", "ENGINE", "EXCITE", "MOTION", "WEB", "MASTER", "MUTATE", "MIX", "CLOCK"};
 static const char *const INST_LINE[NINST] = {
     "a drum head: a heavy centre on a stiffening spring, a ring of six",
     "a head and eight wires under it: the rattle",
@@ -89,7 +89,8 @@ static std::array<int, 4> tabParams(int tab, int t)
     case Panel::T_WEB: return {gp(G_TENSION), gp(G_DAMP), gp(G_REACH), gp(G_DRIFT)};
     case Panel::T_MASTER: return {gp(G_DRIVE), gp(G_SPACE), gp(G_PITCH), gp(G_GLITCH)};
     case Panel::T_MUTATE: return {gp(G_ERODE), gp(G_MORPH), gp(G_ENTANGLE), gp(G_RIPPLE)};
-    default: return {gp(G_BPM), gp(G_SWING), gp(G_WEIGHT), gp(G_VOLUME)};
+    case Panel::T_MIX: return {gp(G_WIDTH), gp(G_GLUE), gp(G_WEIGHT), gp(G_VOLUME)};
+    default: return {gp(G_BPM), gp(G_SWING), -1, -1};
     }
 }
 static juce::String shortName(int p)
@@ -150,7 +151,7 @@ std::vector<Panel::Knob> Panel::knobs() const
             auto ps = tabParams(c, t);
             for (int r = 0; r < 4; ++r)
                 if (ps[(size_t)r] >= 0)
-                    k.push_back({ps[(size_t)r], POD.getX() + 72 + (float)c * 70, POD.getY() + 146 + (float)r * 70, 16,
+                    k.push_back({ps[(size_t)r], POD.getX() + 66 + (float)c * 62, POD.getY() + 146 + (float)r * 70, 15,
                                  c >= T_WEB ? 1 : 0, nullptr});
         }
     }
@@ -564,7 +565,7 @@ void Panel::drawPod(juce::Graphics &g)
                 gg.setColour(col::teal.withAlpha(0.8f));
                 gg.fillPath(p);
             }
-            text(gg, TAB_NAME[i], r.reduced(2, 0), 14, !studio && i == tab ? juce::Colour(0xff021212) : col::ink.withAlpha(0.8f));
+            text(gg, TAB_NAME[i], r.reduced(2, 0), 13, !studio && i == tab ? juce::Colour(0xff021212) : col::ink.withAlpha(0.8f));
         }
     });
     tabsD->draw(g);
@@ -575,7 +576,7 @@ void Panel::drawPod(juce::Graphics &g)
     g.fillEllipse(POD.getX() + 40, POD.getY() + 94, 6, 6);
     if (studio)
         for (int c = 0; c < NTABS; ++c)
-            text(g, TAB_NAME[c], R(POD.getX() + 72 + (float)c * 70 - 34, POD.getY() + 106, 68, 12), 10,
+            text(g, TAB_NAME[c], R(POD.getX() + 66 + (float)c * 62 - 31, POD.getY() + 106, 62, 12), 10,
                  c >= T_WEB ? col::amber.withAlpha(0.8f) : col::ink.withAlpha(0.8f));
     /* the output's lights along the pod's foot */
     float pk = 0.0f;

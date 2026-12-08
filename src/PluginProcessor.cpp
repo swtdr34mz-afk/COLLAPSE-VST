@@ -10,7 +10,7 @@ static const char *const TP_ID[NTP] = {"k1", "k2", "k3", "k4", "fm", "grain", "f
                                        "bounce", "rate", "depth", "shape", "target", "level", "len", "link"};
 static const char *const GP_ID[NGP] = {"mass", "chaos", "bpm", "swing", "drift", "drive", "space", "pitch", "glitch",
                                        "tension", "damp", "reach", "erode", "morph", "entangle", "ripple", "volume",
-                                       "seqmode", "weight"};
+                                       "seqmode", "weight", "width", "glue"};
 
 static juce::String paramId(int p)
 {
@@ -45,8 +45,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout CollapseProcessor::createLay
             r = {0.0f, 2.0f, 0.0f, 0.5f}, d = 1.0f;
         else if (g == G_SEQMODE)
             r = {0.0f, 1.0f, 1.0f}, d = 0.0f;
-        else if (g == G_WEIGHT)
+        else if (g == G_WEIGHT || g == G_WIDTH)
             d = 64.0f;
+        else if (g == G_GLUE)
+            d = 50.0f;
         else if (g >= G_ERODE && g <= G_RIPPLE)
             d = 0.0f;
         auto attr = juce::AudioParameterFloatAttributes().withStringFromValueFunction(
@@ -74,6 +76,7 @@ CollapseProcessor::CollapseProcessor()
     }
     core = std::make_unique<Core>();
     core->eng_init();
+    core->eng_hq_space(true);                    /* (the plugin's room: dense, dark, wide) */
     live[0] = slots[0];
     core->eng_bind(&live[0]);
     for (auto &b : blk)
@@ -340,6 +343,7 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     for (int k = 0; k < 4; ++k)
         core->eng_mutate(k, juce::roundToInt(vals[(size_t)gp(G_ERODE + k)]));
     core->eng_pads(perform.load() ? padsHeld.load() : 0u);
+    core->eng_width(vals[(size_t)gp(G_WIDTH)] / 127.0f * 1.5f);
     {
         const uint32_t mu = mutes.load();
         for (int t = 0; t < NINST; ++t)
@@ -428,6 +432,23 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
             sh[4] = (float)(((A + 1) + (A - 1) * cs - sa) / a0);
         }
     }
+    const float glue = vals[(size_t)gp(G_GLUE)] / 127.0f;
+    const float gThr = juce::Decibels::decibelsToGain(-6.0f - 14.0f * glue), gRatio = 1.0f + 3.0f * glue;
+    const float gAtt = 1.0f - std::exp(-1.0f / (0.012f * (float)fs)), gRel = 1.0f - std::exp(-1.0f / (0.16f * (float)fs));
+    const float gMake = juce::Decibels::decibelsToGain(5.0f * glue), tape = 1.0f + 1.6f * glue;
+    auto glueIt = [&](float &l, float &r) {
+        if (glue <= 0.0f)
+            return;
+        const float pk = juce::jmax(std::abs(l), std::abs(r));
+        glueEnv += (pk - glueEnv) * (pk > glueEnv ? gAtt : gRel);
+        float gr = 1.0f;
+        if (glueEnv > gThr)
+            gr = std::pow(glueEnv / gThr, 1.0f / gRatio - 1.0f);
+        l *= gr * gMake, r *= gr * gMake;
+        /* tape: a soft, slightly uneven curve (the even harmonics of an old machine) */
+        auto t = [&](float x) { return (std::tanh(x * tape + 0.04f * glue) - std::tanh(0.04f * glue)) / tape; };
+        l = l + glue * (t(l) - l), r = r + glue * (t(r) - r);
+    };
     auto weight = [this](int ch, float x) {
         float *z = shz[ch];
         const float y = sh[0] * x + z[0];
@@ -438,7 +459,9 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     auto main = getBusBuffer(buffer, false, 0);
     for (int i = 0; i < N; ++i) {
         const double q = p0 + r * i;
-        const float L = weight(0, rs.read(0, q)) * vol, R = weight(1, rs.read(1, q)) * vol;
+        float l = rs.read(0, q), rr = rs.read(1, q);
+        glueIt(l, rr);
+        const float L = weight(0, l) * vol, R = weight(1, rr) * vol;
         if (main.getNumChannels() >= 2) {
             main.setSample(0, i, L);
             main.setSample(1, i, R);

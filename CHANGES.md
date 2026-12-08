@@ -11,3 +11,6 @@
 - Every hit on its sample: no block jitter
 - Voiced for weight: the kick and the bass louder and deeper, a steady floor under the physics
 - WEIGHT: a warm shelf of low end under the whole beat
+- WIDTH: a second microphone on every body, real stereo from the physics
+- GLUE: a bus compressor and tape holding the beat together
+- A new room for SPACE: dense, dark and wide

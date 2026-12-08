@@ -113,6 +113,7 @@ private:
 
     float sh[5] = {1, 0, 0, 0, 0}, shz[2][2] = {}, shelfDb = -1.0f;   /* WEIGHT's shelf */
     double shelfFs = 0.0;
+    float glueEnv = 0.0f;                        /* GLUE's level follower */
     std::atomic<bool> internalPlay{false};
     bool wasHostPlaying = false, wasInternal = false;
     juce::AbstractFifo hitFifo{64};

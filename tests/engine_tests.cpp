@@ -145,6 +145,30 @@ int main()
         c->eng_render(L, R, nullptr, 128, 1.0f);
         CHECK(c->eng_step() == 1, "the host's step 1 not played (%d)", c->eng_step());
     }
+    for (int P = 0; P < NPATTERNS; P++) {        /* the plugin's sound (stereo, its room): finite, under full scale, wide (BLANK WEB: a kick alone, kept narrow) */
+        auto c = fresh();
+        c->eng_width(0.75f);
+        c->eng_hq_space(true);
+        static pattern_t p;
+        factory_load(P, &p);
+        plugin_voicing(&p);
+        c->eng_bind(&p);
+        c->eng_play(1);
+        float L[128], R[128];
+        double pk = 0.0, mid = 0.0, side = 0.0;
+        bool bad = false;
+        for (int b = 0; b < 44100 * 4 / 128; b++) {
+            c->eng_render(L, R, nullptr, 128, 1.0f);
+            for (int i = 0; i < 128; i++) {
+                bad = bad || !std::isfinite(L[i]) || !std::isfinite(R[i]);
+                pk = std::fmax(pk, std::fmax(std::fabs(L[i]), std::fabs(R[i])));
+                mid += (L[i] + R[i]) * (L[i] + R[i]);
+                side += (L[i] - R[i]) * (L[i] - R[i]);
+            }
+        }
+        CHECK(!bad && pk <= 1.0, "pattern %d in stereo: not finite or over (%.3f)", P, pk);
+        CHECK(P == 15 || (side > mid * 0.005 && side < mid), "pattern %d in stereo: width %.3f", P, side / std::max(mid, 1e-9));
+    }
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

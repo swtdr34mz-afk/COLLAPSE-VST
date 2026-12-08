@@ -25,6 +25,8 @@ int main(int argc, char **argv)
     for (int P : {0, 2, 6, 8}) {
         auto c = std::make_unique<collapse::Core>();
         c->eng_init();
+        c->eng_width(0.75f);   /* (the plugin's defaults: stereo, its room) */
+        c->eng_hq_space(true);
         static pattern_t p;
         factory_load(P, &p);
         plugin_voicing(&p);

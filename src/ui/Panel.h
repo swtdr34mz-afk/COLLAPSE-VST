@@ -37,7 +37,7 @@ public:
     void setStudio(bool s) { studio = s; repaint(); }
     void zoomTo(int section) { zoom = section; zoomT = section >= 0 ? 1.0f : 0.0f; repaint(); }
 
-    enum Tab { T_SOUND, T_ENGINE, T_EXCITE, T_MOTION, T_WEB, T_MASTER, T_MUTATE, T_CLOCK, NTABS };
+    enum Tab { T_SOUND, T_ENGINE, T_EXCITE, T_MOTION, T_WEB, T_MASTER, T_MUTATE, T_MIX, T_CLOCK, NTABS };
     enum Section { S_LENS, S_POD, S_SEQ, NSEC };
     static juce::Rectangle<float> sectionRect(int s);
 
