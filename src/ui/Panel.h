@@ -82,6 +82,9 @@ private:
     struct Drip { float x, y, free, len, w, period, ph; };
     std::vector<Drip> drips;                     /* the living drips under the metal's lower edges */
     void drawDrips(juce::Graphics &g);
+    struct Nerve { float x1, y1, x2, y2, d; };
+    std::vector<Nerve> neural;                   /* the neural tree in the lens */
+    void drawNeural(juce::Graphics &g);
     void drawPod(juce::Graphics &g, int key, juce::Rectangle<float> r, juce::Colour tint, juce::Colour light, float lit);
     void text(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, float size, juce::Colour c,
               juce::Justification j = juce::Justification::centred, bool bold = true);

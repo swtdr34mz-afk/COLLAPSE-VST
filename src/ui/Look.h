@@ -17,8 +17,8 @@ namespace col
 {
 /* (laser green the light of it all, cyan what is active now - the names kept: 'teal' the green, 'amber' the cyan;
  * never pink, never purple) */
-const juce::Colour teal{0xff3dff6e}, tealDim{0xff166f36}, amber{0xff2fe6ff}, red{0xffff5a2a}, lcd{0xff04240c},
-    ink{0xff8dff5a}, label{0xffc2d6b0}, labelDim{0xff7a8a6a};
+const juce::Colour teal{0xff8cff2e}, tealDim{0xff2e8a14}, amber{0xff35f2ff}, red{0xffff5a2a}, lcd{0xff052a06},
+    ink{0xffb6ff62}, label{0xffd4f0c4}, labelDim{0xff86a07a};   /* (toxic acid green, cyan only for the one active thing) */
 }
 
 /* where the modules sit (units) */

@@ -360,8 +360,8 @@ void Look::well(juce::Graphics &g, const juce::Path &p)
     const auto b = p.getBounds();
     g.setColour(juce::Colours::black);
     g.fillPath(p);
-    juce::ColourGradient gr(juce::Colour(0xff073840), b.getCentreX(), b.getCentreY() - b.getHeight() * 0.2f,
-                            juce::Colour(0xff031011), b.getCentreX(), b.getBottom(), true);
+    juce::ColourGradient gr(juce::Colour(0xff0a2e0a), b.getCentreX(), b.getCentreY() - b.getHeight() * 0.2f,
+                            juce::Colour(0xff020803), b.getCentreX(), b.getBottom(), true);
     g.setGradientFill(gr);
     g.fillPath(p, juce::AffineTransform::scale(0.97f, 0.94f, b.getCentreX(), b.getCentreY()));
     g.setColour(juce::Colours::white.withAlpha(0.25f));   /* the bevel's lit lower lip */
@@ -388,17 +388,17 @@ juce::Image Look::renderBackground(float sc) const
         }
         if (gMask == M_NONE) {
         /* the hull behind: a dark ribbed wall, a teal haze from the lens */
-        g.fillAll(juce::Colour(0xff030607));
+        g.fillAll(juce::Colour(0xff020503));
         for (int i = 0; i < 48; ++i) {
             const float x = (float)i * 31.0f + 6.0f * std::sin((float)i * 1.7f);
-            juce::ColourGradient rg(juce::Colour(0xff0f1517), x, 0, juce::Colour(0xff050809), x + 14, 0, false);
+            juce::ColourGradient rg(juce::Colour(0xff0d1a0f), x, 0, juce::Colour(0xff030704), x + 14, 0, false);
             g.setGradientFill(rg);
             juce::Path rib;
             rib.startNewSubPath(x, 0);
             rib.cubicTo(x + 24, 300, x - 18, 600, x + 8, 900);
             g.strokePath(rib, juce::PathStrokeType(13.0f));
         }
-        juce::ColourGradient haze(juce::Colour(0x5520c8e0), LX, LY, juce::Colours::transparentBlack, LX + 700, LY, true);
+        juce::ColourGradient haze(juce::Colour(0x4434d018), LX, LY, juce::Colours::transparentBlack, LX + 700, LY, true);
         g.setGradientFill(haze);
         g.fillRect(0.0f, 0.0f, 1440.0f, 900.0f);
         }
@@ -501,7 +501,7 @@ juce::Image Look::renderBackground(float sc) const
             const juce::Path &inner = fieldPath;   /* the knobs' field: a darker inset */
             if (gMask == M_RECESS) { g.setColour(juce::Colours::white.withAlpha(0.5f)); g.fillPath(inner); }
             if (gMask == M_NONE) {
-            juce::ColourGradient ig(juce::Colour(0xff05080a), 0, POD.getY() + 86, juce::Colour(0xff1b2226), 0,
+            juce::ColourGradient ig(juce::Colour(0xff020604), 0, POD.getY() + 86, juce::Colour(0xff0a1c0c), 0,
                                     POD.getBottom() - 44, false);
             g.setGradientFill(ig);
             g.fillPath(inner);

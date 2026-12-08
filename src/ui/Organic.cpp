@@ -132,14 +132,31 @@ static inline void lightPixel(float &r, float &g, float &b, float nx, float ny, 
     const float s2 = std::pow(std::max(0.0f, nx * qx + ny * qy + nz * qz), gloss) * 1.6f;
     const float fr = std::pow(1.0f - std::clamp(nz, 0.0f, 1.0f), 3.0f) * env;
     /* slime: tinted, translucent, glossier */
-    r = r * (1.0f - 0.55f * slime) + 0.07f * slime;
-    g = g * (1.0f - 0.55f * slime) + 0.21f * slime;
-    b = b * (1.0f - 0.55f * slime) + 0.10f * slime;
+    r = r * (1.0f - 0.6f * slime) + 0.10f * slime;      /* (slime: toxic acid green, lit from inside) */
+    g = g * (1.0f - 0.6f * slime) + 0.42f * slime;
+    b = b * (1.0f - 0.6f * slime) + 0.04f * slime;
     const float lit = (0.28f + 0.9f * dif) * ao;
     const float sp = (s1 + s2) * spec;
-    r = r * lit + sp * 0.95f + fr * 0.05f + 0.03f * slime;
-    g = g * lit + sp * 1.00f + fr * 0.52f + 0.10f * slime;
-    b = b * lit + sp * 1.00f + fr * 0.62f + 0.05f * slime;
+    r = r * lit + sp * 0.95f + fr * 0.10f + 0.06f * slime;
+    g = g * lit + sp * 1.00f + fr * 0.55f + 0.30f * slime;
+    b = b * lit + sp * 1.00f + fr * 0.20f + 0.02f * slime;
+}
+
+/* liquid chrome: what a mirror-wet surface shows of the room - two soft boxes above, a window right, a horizon,
+ * and the acid's green light coming up from below. Returns the reflected colour for normal n. */
+static inline void chromeEnv(float nx, float ny, float nz, float &r, float &g, float &b)
+{
+    const float rx = 2.0f * nz * nx, ry = 2.0f * nz * ny;
+    auto sq = [](float a) { return a * a; };
+    const float top = std::exp(-sq((ry + 0.62f) / 0.15f)) * (0.55f + 0.45f * std::exp(-sq(rx / 0.45f)));
+    const float key = std::exp(-sq((rx + 0.46f) / 0.13f) - sq((ry + 0.22f) / 0.32f));
+    const float win = std::exp(-sq((rx - 0.64f) / 0.09f) - sq((ry + 0.05f) / 0.42f));
+    const float hor = std::exp(-sq((ry - 0.06f) / 0.06f)) * 0.30f;
+    const float low = std::clamp(ry * 1.3f, 0.0f, 1.0f);
+    const float w = 1.45f * top + 1.05f * key + 0.75f * win + hor;
+    r = 0.015f + w * 0.90f + low * 0.10f;
+    g = 0.022f + w * 0.97f + low * 0.62f;
+    b = 0.020f + w * 0.93f + low * 0.08f;
 }
 
 static inline juce::uint8 to8(float x) { return (juce::uint8)std::clamp((int)(x * 255.0f + 0.5f), 0, 255); }
@@ -226,7 +243,7 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
             const float dent = fbm(u * 0.045f, v * 0.045f, 3, seed + 83) - 0.5f;                    /* dents, bulges */
             const float mt = melt[i];
             const float flow = fbm(u * 0.035f, v * 0.008f, 3, seed + 97);                         /* runs, downwards */
-            const float rough = (0.11f * ridge - 0.05f * pore - 0.06f * corr + 0.03f * fine + 0.12f * dent)
+            const float rough = (0.025f * ridge - 0.012f * pore - 0.012f * corr + 0.004f * fine + 0.16f * dent)   /* (liquid: smooth swells, not grain) */
                                 * (1.0f - 0.85f * std::min(1.0f, keep[i] * 2.0f));
             const float fib = std::pow(1.0f - std::fabs(2.0f * fbm(u * 0.09f + 2.0f * flow, v * 0.02f, 3, seed + 101) - 1.0f), 9.0f);
             const float bub = smooth(0.80f, 0.96f, vnoise(u * 0.28f, v * 0.28f, seed + 107));
@@ -234,7 +251,7 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
             const float det = rough * (1.0f - mt) + mt * (0.10f * flow + 0.10f + 0.07f * fib + 0.05f * bub + crust * 0.6f * rough);
             /* outside: the hull's flesh, ribbed tubes and wrinkles */
             const float t = std::sin(u * 0.20f + 7.0f * fbm(u * 0.006f, v * 0.003f, 3, seed + 77));
-            const float hull = 0.22f * (0.5f + 0.5f * t) * (0.5f + 0.5f * t) + 0.10f * ridge + 0.03f * fine;
+            const float hull = 0.22f * (0.5f + 0.5f * t) * (0.5f + 0.5f * t) + 0.05f * ridge + 0.01f * fine;
             H[i] = 1.0f * bodyB[i] + 0.55f * raisedB[i] - 0.65f * recessB[i] + body[i] * det + (1.0f - body[i]) * hull + slime[i];
         }
     });
@@ -272,9 +289,16 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
             r *= 1.0f - 0.35f * pat, g *= 1.0f - 0.25f * pat, b *= 1.0f - 0.4f * pat;
             lightPixel(r, g, b, nx, ny, nz, (float)x / sc, (float)y / sc, gloss, spec, sl, ao, 0.35f + 0.4f * body[i] + 0.8f * mt);
             juce::ignoreUnused(px);
+            {   /* the metal is wet black chrome: it mirrors the room, darker in the crevices, dulled where the grime sits */
+                float cr, cg, cb;
+                chromeEnv(nx, ny, nz, cr, cg, cb);
+                const float k = std::clamp(body[i] * (0.95f - 0.35f * grime) * (1.0f - 0.5f * sl) * (1.0f - 0.92f * recess[i] * (1.0f - raised[i])) * (1.0f - keep[i]), 0.0f, 1.0f),
+                            a = 0.2f + 0.8f * ao;
+                r += (cr * a - r) * k, g += (cg * a - g) * k, b += (cb * a - b) * k;
+            }
             {   /* lit from inside: laser green in the metal round the glass and along the veins, deep in the crevices most */
                 const float e = inner[i] * (0.6f + 0.6f * (1.0f - ao)) * (1.0f - 0.9f * keep[i]);
-                r += 0.03f * e, g += 0.34f * e, b += 0.08f * e;
+                r += 0.10f * e, g += 0.48f * e, b += 0.02f * e;
             }
             bd.setPixelColour(x, y, juce::Colour(to8(r), to8(g), to8(b)));
         }
@@ -316,18 +340,25 @@ juce::Image knob(float r, int style, uint32_t seed, float sc)
             const float u = dx / rp * 30.0f, v = dy / rp * 30.0f;
             float ridge = 1.0f - std::fabs(2.0f * fbm(u * 0.07f + 3.0f * fbm(u * 0.03f, v * 0.03f, 2, seed + 7), v * 0.07f, 3, seed + 3) - 1.0f);
             ridge = std::pow(ridge, 6.0f);
-            float h = std::sqrt(1.0f - q * q) * rp * 0.55f;
-            h *= smooth(1.0f, 0.86f, q) * 0.35f + 0.65f;   /* (the rim rolls over, a rounded lip, no knife edge) */
-            if (style == 0) {                    /* a seed pod: furrows from the crown down, veins over it */
-                const float fur = std::pow(std::fabs(std::sin(th * 6.0f + 1.6f * fbm(q * 2.0f, th * 0.5f, 2, seed))), 0.5f);
-                h += rp * (0.05f * fur * std::min(1.0f, q * 1.6f) + 0.025f * ridge);
-                V[i] = ridge;
-            } else {                             /* an eye: a lip round a sunken iris, veins that glow */
-                const float iris = smooth(0.48f, 0.30f, q), lip = std::exp(-std::pow((q - 0.52f) / 0.08f, 2.0f));
-                h += rp * (0.07f * lip - 0.30f * iris + 0.02f * ridge);
-                V[i] = ridge * (1.0f - iris);
+            /* a chrome bezel (a fat wet torus) round a glass dome; in the glass a star of fibres (an eye's iris for style 1) */
+            const float qb = 0.74f, ring = (q - 0.87f) / 0.13f;
+            float h = q > qb ? rp * 0.20f * std::sqrt(std::max(0.0f, 1.0f - ring * ring)) + rp * 0.06f : 0.0f;
+            h *= smooth(1.0f, 0.90f, q) * 0.4f + 0.6f;
+            if (q <= qb + 0.03f)
+                h = std::max(h, rp * 0.30f * std::sqrt(std::max(0.0f, 1.0f - (q / qb) * (q / qb))) + rp * 0.04f);
+            const float star = std::pow(std::fabs(std::cos(th * (float)(lobes + 3) * 0.5f + 0.9f * fbm(q * 3.0f, th, 2, seed))), 6.0f)
+                               * smooth(0.05f, 0.25f, q) * smooth(qb, qb - 0.1f, q);
+            if (style == 0) {
+                V[i] = std::clamp(star + 0.4f * ridge * (q < qb ? 1.0f : 0.0f), 0.0f, 1.0f);
+                h += rp * 0.03f * star;
+            } else {
+                const float iris = smooth(0.44f, 0.26f, q);
+                h -= rp * 0.10f * iris;
+                V[i] = star * (1.0f - iris) + 0.6f * ridge * iris;
                 I[i] = iris;
             }
+            I[i] = std::max(I[i], 0.0f);
+            A[i] = A[i];
             for (const auto &bp : bumps) {      /* growths */
                 const float bd = ((dx - bp.x) * (dx - bp.x) + (dy - bp.y) * (dy - bp.y)) / (bp.r * bp.r);
                 if (bd < 1.0f)
@@ -359,25 +390,22 @@ juce::Image knob(float r, int style, uint32_t seed, float sc)
             }
             norm3(nx, ny, nz);
             float ar, ag, ab, emis = 0.0f;
-            if (style == 0) {                    /* its stuff: bone, chitin, jelly, corroded metal */
-                const float v = V[i];
-                if (stuff == 0)
-                    ar = 0.42f - 0.10f * v, ag = 0.47f - 0.08f * v, ab = 0.43f - 0.08f * v;
-                else if (stuff == 1)
-                    ar = 0.10f + 0.05f * v, ag = 0.14f + 0.06f * v, ab = 0.13f + 0.05f * v;
-                else if (stuff == 2)
-                    ar = 0.14f, ag = 0.36f + 0.1f * v, ab = 0.30f + 0.08f * v, emis = 0.12f + 0.25f * v;
-                else
-                    ar = 0.30f - 0.12f * v, ag = 0.34f - 0.10f * v, ab = 0.31f - 0.12f * v;
-            } else {
-                ar = 0.05f + 0.03f * I[i], ag = 0.08f + 0.10f * I[i], ab = 0.09f + 0.10f * I[i];
-                emis = V[i] * 0.45f;
+            const float qk = std::sqrt(dx * dx + dy * dy) / rp, bez = smooth(0.70f, 0.78f, qk);
+            {   /* the glass: deep emerald, its fibres silver-green, a ring of acid light just inside the bezel */
+                const float v = V[i], tint = (float)(stuff) * 0.03f;
+                ar = 0.015f + 0.30f * v, ag = 0.07f + tint + 0.42f * v, ab = 0.05f + 0.30f * v;
+                emis = 0.10f + 0.55f * std::exp(-std::pow((qk - 0.66f) / 0.07f, 2.0f)) + (style == 1 ? 0.5f * I[i] * (0.4f + v) : 0.15f * v);
             }
             const float ao = 0.6f + 0.4f * std::clamp(H[i] / (rp * 0.55f), 0.0f, 1.0f);
             /* (the lamp and the key as on the panel, at the knob's own place: its highlight where a wet dome has it) */
-            lightPixel(ar, ag, ab, nx, ny, nz, 900.0f, 300.0f, style == 0 ? 45.0f : 160.0f, style == 0 ? 2.2f : 1.7f, 0.0f, ao,
-                       style == 0 ? 0.9f : 1.1f);
-            ag += emis * 0.9f, ab += emis * 0.85f, ar += emis * 0.15f;
+            lightPixel(ar, ag, ab, nx, ny, nz, 900.0f, 300.0f, 220.0f, 2.4f, 0.0f, ao, 1.0f);
+            ar += emis * 0.22f, ag += emis * 0.85f, ab += emis * 0.08f;
+            {   /* the bezel: liquid chrome */
+                float cr, cg, cb;
+                chromeEnv(nx, ny, nz, cr, cg, cb);
+                const float a = 0.25f + 0.75f * ao;
+                ar += (cr * a - ar) * bez, ag += (cg * a - ag) * bez, ab += (cb * a - ab) * bez;
+            }
             {   /* the underside of the rim, turning away into its own shadow */
                 const float q2 = std::sqrt(dx * dx + dy * dy) / rp, k = 0.62f + 0.38f * smooth(1.04f, 0.86f, q2);
                 ar *= k, ag *= k, ab *= k;

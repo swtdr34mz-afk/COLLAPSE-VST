@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- New look: wet liquid chrome, toxic acid green, glass-dome knobs in chrome bezels, a living neural chamber in the lens, crisp labels
 - Ear and speaker protection: nothing keeps ringing or whistling after STOP (quiet within 3 seconds), loud highs above 5 kHz are pulled down automatically, no DC, the output never goes over -3 dBFS
 - A thicker, warmer tone: fuller mids, softer highs, quieter hi-hats
 - The sequencer always plays inside the plugin (the MIDI-only DAW mode is gone)

@@ -28,7 +28,7 @@ static const char *const INST_LINE[NINST] = {
 static juce::Colour instColour(int t)
 {
     /* the late-90s future product: cyans and greens, ice and silver (no pink, no purple) */
-    static const juce::uint32 C[NINST] = {0xff2fe6ff, 0xff5fffd0, 0xffd8fbff, 0xff9dff3c, 0xffe6ff6a, 0xff19c78a, 0xff9fc7cf, 0xffc6ff9a};
+    static const juce::uint32 C[NINST] = {0xff8cff2e, 0xffb6ff62, 0xffd8ffb0, 0xff6fe820, 0xffc8ff4a, 0xff4ad81a, 0xffa0f5c0, 0xffe0ff8a};
     return juce::Colour(C[t]);
 }
 
@@ -316,6 +316,59 @@ void Panel::paint(juce::Graphics &g)
     }
 }
 
+void Panel::drawNeural(juce::Graphics &g)
+{
+    if (neural.empty()) {                        /* grown once: a trunk from below, branching up into a dense crown */
+        uint32_t s = 0x6e7572u;
+        auto rnd = [&s] { s = s * 1664525u + 1013904223u; return (float)(s >> 8) / 16777216.0f; };
+        std::function<void(float, float, float, float, int)> grow = [&](float x, float y, float a, float len, int d) {
+            const float x2 = x + std::cos(a) * len, y2 = y + std::sin(a) * len;
+            neural.push_back({x, y, x2, y2, (float)d});
+            if (d >= 7)
+                return;
+            const int kids = d < 2 ? 2 : 2 + (rnd() < 0.4f ? 1 : 0);
+            for (int k = 0; k < kids; ++k)
+                grow(x2, y2, a + (rnd() - 0.5f) * 1.5f, len * (0.68f + 0.15f * rnd()), d + 1);
+        };
+        grow(LX, LY + 78, -1.5708f, 34.0f, 0);
+        for (int k = 0; k < 90; ++k) {           /* the crown's own web: short links between near points */
+            const float a = rnd() * 6.283f, r = 58.0f * std::sqrt(rnd()), b = rnd() * 6.283f;
+            const float x = LX + std::cos(a) * r, y = LY - 8 + std::sin(a) * r * 0.85f;
+            neural.push_back({x, y, x + std::cos(b) * 14.0f, y + std::sin(b) * 14.0f, 8.0f});
+        }
+    }
+    g.saveState();
+    g.reduceClipRegion(look->dispPath);
+    {   /* the glass chamber lit green from inside, brightest round the crown */
+        juce::ColourGradient gl(col::teal.withAlpha(0.30f), LX, LY - 10, col::teal.withAlpha(0.0f), LX, LY - 10 + LCD_R, true);
+        gl.addColour(0.55, juce::Colour(0xff1d7a0c).withAlpha(0.16f));
+        g.setGradientFill(gl);
+        g.fillPath(look->dispPath);
+    }
+    const float beat = 0.5f + 0.5f * std::sin(tsec * 2.0f);
+    for (const auto &n : neural) {
+        const float wave = 0.5f + 0.5f * std::sin(tsec * 3.0f - n.d * 0.9f);   /* light climbing the tree */
+        const float w = n.d >= 8.0f ? 0.7f : juce::jmax(0.6f, 3.2f - n.d * 0.42f);
+        g.setColour(col::teal.withAlpha(0.10f + 0.12f * wave));
+        g.drawLine(n.x1, n.y1, n.x2, n.y2, w * 2.6f);
+        g.setColour(col::ink.withAlpha(0.35f + 0.45f * wave * (n.d >= 8.0f ? 0.6f : 1.0f)));
+        g.drawLine(n.x1, n.y1, n.x2, n.y2, w);
+        if (n.d >= 6.0f && n.d < 8.0f) {         /* the synapses: points that flare */
+            const float f = 0.3f + 0.7f * std::pow(0.5f + 0.5f * std::sin(tsec * 1.7f + n.x2 * 0.31f + n.y2 * 0.17f), 4.0f);
+            g.setColour(juce::Colour(0xffe8ffc0).withAlpha(0.55f * f));
+            g.fillEllipse(n.x2 - 1.6f, n.y2 - 1.6f, 3.2f, 3.2f);
+        }
+    }
+    for (int k = 0; k < 60; ++k) {               /* motes drifting up through the acid */
+        const float sp = 6.0f + (float)(k % 7) * 3.0f, ph = (float)k * 37.1f;
+        const float y = LY + LCD_R - std::fmod(tsec * sp + ph * 3.0f, LCD_R * 2.0f);
+        const float x = LX + std::sin(ph) * LCD_R * 0.85f + 6.0f * std::sin(tsec * 0.7f + ph);
+        g.setColour(col::ink.withAlpha(0.18f + 0.3f * beat * (float)((k * 13) % 5) / 5.0f));
+        g.fillEllipse(x - 1.0f, y - 1.0f, 2.0f, 2.0f);
+    }
+    g.restoreState();
+}
+
 void Panel::drawDrips(juce::Graphics &g)
 {
     if (drips.empty()) {                         /* where it drips: under the lower edges of the metal, where there is room */
@@ -355,7 +408,7 @@ void Panel::drawDrips(juce::Graphics &g)
             }
         }
     }
-    const juce::Colour dark(0xff0a1410), mid(0xff35524a), lite(0xff9cc7b4);
+    const juce::Colour dark(0xff0b3a05), mid(0xff4cc414), lite(0xffe4ffb0);   /* (acid: fluorescent, translucent) */
     for (const auto &d : drips) {
         const float ph = std::fmod(tsec / d.period + d.ph, 1.0f);
         const float grow = ph < 0.74f ? 1.0f - std::pow(1.0f - ph / 0.74f, 2.2f) : 1.0f;
@@ -433,6 +486,8 @@ void Panel::drawDynamic(juce::Graphics &g)
     drawTransport(g);
     lensD->update(partsMade, tsec, [this](juce::Graphics &gg) { drawLens(gg); });
     lensD->draw(g);
+    drawNeural(g);                               /* the living chamber: acid light, a neural tree, drifting motes */
+    drawLens(g);                                 /* (names and nodes crisp on top) */
     text(g, "SPRING WEB", R(LX - 70, LY - LCD_R - 12, 160, 16), 12,
          swtd::HelpSettings::zoom() ? col::teal : col::label.withAlpha(0.8f));
     drawPod(g);
@@ -643,7 +698,7 @@ void Panel::drawKnob(juce::Graphics &g, const Knob &k)
 void Panel::drawPod(juce::Graphics &g)
 {
     const int t = proc.picked.load();
-    tabsD->update(partsMade, tsec, [this](juce::Graphics &gg) {
+    auto tabsPic = [this](juce::Graphics &gg, bool words) {
         const float tw = (POD.getWidth() - 80) / NTABS;
         for (int i = 0; i < NTABS; ++i) {
             const R r(POD.getX() + 40 + tw * (float)i, POD.getY() + 24, tw, 46);
@@ -653,10 +708,13 @@ void Panel::drawPod(juce::Graphics &g)
                 gg.setColour(col::teal.withAlpha(0.8f));
                 gg.fillPath(p);
             }
-            text(gg, TAB_NAME[i], r.reduced(2, 0), 13, !studio && i == tab ? juce::Colour(0xff021212) : col::ink.withAlpha(0.8f));
+            if (words)
+                text(gg, TAB_NAME[i], r.reduced(2, 0), 13, !studio && i == tab ? juce::Colour(0xff021204) : col::ink.withAlpha(0.9f));
         }
-    });
+    };
+    tabsD->update(partsMade, tsec, [&](juce::Graphics &gg) { tabsPic(gg, false); });
     tabsD->draw(g);
+    tabsPic(g, true);                                  /* (the names crisp over the living glass) */
     const auto ic = instColour(t);
     text(g, juce::String(INST[t].name) + "   " + INST_LINE[t], R(POD.getX() + 50, POD.getY() + 86, 470, 22), 13,
          swtd::HelpSettings::zoom() ? col::teal : col::label, juce::Justification::centredLeft);
@@ -687,7 +745,7 @@ void Panel::drawSeq(juce::Graphics &g)
         const float e = juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.8f), r = 34.0f;
         const auto ic = instColour(t);
         const bool muted = (mu >> t) & 1u;
-        drawPod(g, 100 + t, R(c.x - r, c.y - r, 2 * r, 2 * r), ic, ic, muted ? 0.05f : 0.18f + 0.82f * e);
+        drawPod(g, 100 + t, R(c.x - r, c.y - r, 2 * r, 2 * r), ic.darker(2.2f), ic, muted ? 0.05f : 0.18f + 0.82f * e);
         if (t == picked) {
             g.setColour(col::amber);
             g.drawEllipse(c.x - r - 3, c.y - r - 3, 2 * r + 6, 2 * r + 6, 2.0f);
@@ -703,14 +761,26 @@ void Panel::drawSeq(juce::Graphics &g)
     const R pw(SEQ.getRight() - 400, SEQ.getY() + 26, 360, 82);
     const int slot = proc.getCurrentProgram();
     const bool edited = proc.slotEdited();
-    patD->update(partsMade, tsec, [&](juce::Graphics &gg) {
+    auto patPic = [&](juce::Graphics &gg, bool crisp) {
+        if (crisp)
         text(gg, "PATTERN " + juce::String(slot + 1).paddedLeft('0', 2) + "/" + juce::String(NPATTERNS) + "   "
                      + proc.slotName(slot) + (edited ? " *" : ""),
              R(pw.getX() + 24, pw.getY() + 8, 312, 26), 18, col::ink);
-        for (auto [x, s] : {std::pair<float, const char *>{40, "SAVE"}, {135, "LOAD"}, {230, "RESET"}})
-            text(gg, s, R(pw.getX() + x, pw.getY() + 48, 90, 24), 15, col::amber);
-    });
+        for (auto [x, s] : {std::pair<float, const char *>{40, "SAVE"}, {135, "LOAD"}, {230, "RESET"}}) {
+            const R b(pw.getX() + x + 8, pw.getY() + 49, 74, 22);
+            if (crisp) {                         /* small dark glass pills */
+                gg.setColour(juce::Colour(0xff031005).withAlpha(0.85f));
+                gg.fillRoundedRectangle(b, 11.0f);
+                gg.setColour(col::teal.withAlpha(0.45f));
+                gg.drawRoundedRectangle(b, 11.0f, 1.0f);
+            }
+            if (crisp)
+                text(gg, s, b, 14, col::teal);
+        }
+    };
+    patD->update(partsMade, tsec, [&](juce::Graphics &gg) { patPic(gg, false); });
     patD->draw(g);
+    patPic(g, true);
 
     /* the steps (the picked track's page), or PERFORM's pads */
     const bool perf = proc.perform.load();
@@ -735,7 +805,7 @@ void Panel::drawSeq(juce::Graphics &g)
             if (now >= 0 && now == s)
                 light = col::amber, lit = juce::jmax(lit, 0.8f);
         }
-        drawPod(g, 200 + i, r, juce::Colour(0xff5f8f8a), light, lit);
+        drawPod(g, 200 + i, r, juce::Colour(0xff1f3a24), light, lit);
         if (perf)
             text(g, PADS_SHORT[i], r.reduced(3, 0), 9.5f, (held >> i) & 1u ? juce::Colours::black : col::amber);
 
