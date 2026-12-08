@@ -1,0 +1,20 @@
+# HANDOFF – COLLAPSE VST (Stand 8.12.2026, Branch collapse-v1)
+
+## Entscheidungen von Tom
+- Umfang: **Erweitert** – 8 Instrumente (FM-1-Sechs + PLATE + STRING), alle Seiten direkt im Panel, 64 Steps, PERFORM, GM-Noten, Einzelausgänge, DAWLESS/DAW.
+- Look (nach 4 Runden Entwürfen): **Skizze B „Alien Pod“** aus docs/look (K-Jofol-Winamp-Skin-Stil: Rauchchrom, organische runde Module, runde Linsen-Displays mit Teal-LCD, Chrom-Knopf-Cluster, Leuchtbögen) **plus Biomechanik**: gerippte, knochenartige Gelenke zwischen den Modulen, Kabel/Sehnen, Lichtadern – „wie von einem anderen Stern“. Referenzen waren K-Jofol/Winamp-Skins, Alien-Cockpits, Y2K-Sony (nur als Stimmung; keine Fremdbilder im Repo).
+- Plugin-Standard (Skill swtdr34mz-plugin-standard) gilt komplett.
+
+## Stand
+- `dsp/fm1/`: Original-Engine der FM-1-Firmware (Repo COLLAPSE, Commit in FROM_COMMIT) – nur Referenz.
+- `dsp/core/`: dieselbe Engine als C++-Klasse (`collapse::Core`, eine pro Instanz). **Bitgenau geprüft** gegen das Original (Abweichung 2e-7). Neu: PLATE, STRING, `eng_hit_at` (samplegenau, mit Halbton für STRING), `eng_host`/`eng_host_step` (DAW-Transport), Float-Ausgang + Einzelsignale.
+- `dsp/patterns.cpp`: 16 Patterns (8 FM-1 + PLATE/STRING-Spuren, 8 neue), `factory_load`.
+- `dsp/Resampler.h`: Engine läuft fest bei 44,1 kHz (Klang wie auf dem Gerät), Sinc-Resampler zur Host-Rate.
+- `src/`: Prozessor fertig (Parameter für alle Knöpfe, Slots, Pattern-Dateien, MIDI, Host-Sync mit Swing, Einzelausgänge, Latenz gemeldet). Editor ist noch ein Platzhalter (GenericEditor).
+- Baut lokal (Linux, VST3). CI-Workflows von DRUMFRUIT übernommen (Namen angepasst), noch nicht gelaufen.
+- Repo ist **privat** – vor dem Release öffentlich machen (sonst können User nicht laden).
+
+## Nächste Schritte
+1. GUI bauen im Alien-Pod-Biomech-Look (fotorealistisch, Render-Ansatz wie DRUMFRUIT `src/ui/Render.cpp`), Section Zoom, Fenstergröße (WindowSize.h), ?-Knopf/Tooltips (SwtdHelp.h), Rechtsklick-Host-Menü, Pattern-Menü, Step-Editor, PERFORM-Pads, COLOR-Schalter offen (nicht entschieden).
+2. tests/: Engine-Tests (Port = FM-1, alle Patterns endlich ≤ -3 dBFS, Gehörschutz, Release-Länge, Host-Steps samplegenau, Resampler) + render_demo.
+3. Manual (tools/manuals im Homepage-Repo), Homepage-Karte (Drum Machines, eigene Idee → ohne „in the spirit of“), PR mit Label `hold` (neues Plugin).
