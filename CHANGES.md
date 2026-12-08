@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- The ? button opens the COLLAPSE plugin manual (it opened the FM-1 mod's)
 
 ## 1.0.0
 - COLLAPSE is an original creation by swtdr34mz: it started life as a mod for the M-Vave FM-1 and now grows up into a full plugin

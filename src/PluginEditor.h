@@ -21,7 +21,7 @@ private:
     CollapseProcessor &proc;
     cui::Panel panel;
     bool sized = false;
-    swtd::Tips tips{this, "collapse", kTips};
+    swtd::Tips tips{this, "collapse-vst", kTips};
     swtd::ValueEntry values{this, tips};
-    swtd::HelpButton help{"collapse"};
+    swtd::HelpButton help{"collapse-vst"};
 };
