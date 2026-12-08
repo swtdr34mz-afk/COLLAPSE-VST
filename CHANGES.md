@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.1
 - The ? button opens the COLLAPSE plugin manual (it opened the FM-1 mod's)
 
 ## 1.0.0
