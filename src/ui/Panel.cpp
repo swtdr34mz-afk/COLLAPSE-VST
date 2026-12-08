@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 #include "Panel.h"
+#include "BinaryData.h"
 #include "PluginProcessor.h"
 #include "Organic.h"
 #include <cmath>
@@ -122,6 +123,7 @@ Panel::~Panel() { stopTimer(); }
 
 R Panel::sectionRect(int s)
 {
+    return skinSection(s);
     switch (s) {
     case S_LENS: return {10, 0, 640, 640};
     case S_POD: return POD.expanded(20, 20);
@@ -133,6 +135,10 @@ R Panel::sectionRect(int s)
 std::vector<Panel::Knob> Panel::knobs() const
 {
     std::vector<Knob> k;
+    if (!studio) {                               /* the panel as the approved picture */
+        skinKnobs(k);
+        return k;
+    }
     const int t = proc.picked.load();
     k.push_back({gp(G_MASS), MX, MY, MR - 8, 1, "MASS"});
     k.push_back({gp(G_CHAOS), CX, CY, CR - 6, 1, "CHAOS"});
@@ -161,6 +167,10 @@ std::vector<Panel::Knob> Panel::knobs() const
 std::vector<Panel::Button> Panel::buttons() const
 {
     std::vector<Button> b;
+    if (!studio) {
+        skinButtons(b);
+        return b;
+    }
     auto circ = [](float x, float y, float r) { return R(x - r, y - r, 2 * r, 2 * r); };
     b.push_back({B_PLAY, circ(TX, TY, 26), true});
     b.push_back({B_STOP, circ(TX, TY - 46, 16), true});
@@ -271,6 +281,15 @@ void Panel::paint(juce::Graphics &g)
         partsMade = bgMade;
     }
     g.fillAll(juce::Colours::black);
+    if (!studio) {
+        {
+            juce::Graphics::ScopedSaveState st(g);
+            g.addTransform(toScreen());
+            paintSkin(g);
+        }
+        paintZoomOverlay(g);
+        return;
+    }
     g.drawImageTransformed(bg, juce::AffineTransform::scale(1.0f / bgMade).followedBy(toScreen()));
     {
         juce::Graphics::ScopedSaveState st(g);
@@ -292,6 +311,11 @@ void Panel::paint(juce::Graphics &g)
         g.drawImageTransformed(wide, juce::AffineTransform::scale(4.0f));
         g.drawImageTransformed(near, juce::AffineTransform::scale(4.0f));
     }
+    paintZoomOverlay(g);
+}
+
+void Panel::paintZoomOverlay(juce::Graphics &g)
+{
     {
         juce::Graphics::ScopedSaveState st(g);
         g.addTransform(toScreen());
@@ -1240,4 +1264,5 @@ swtd::Found Panel::find(juce::Point<int> p)
     else if (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ) f.label = "ZOOM";
     return f;
 }
+#include "Skin.inc"
 } // namespace cui

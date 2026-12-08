@@ -64,7 +64,11 @@ juce_add_plugin(Collapse
 
 juce_add_binary_data(CollapseData SOURCES
     fonts/FiraSans-SemiBold.ttf
-    fonts/FiraSans-Bold.ttf)
+    fonts/FiraSans-Bold.ttf
+    resources/skin/bg.jpg resources/skin/k0.png resources/skin/k1.png resources/skin/k2.png resources/skin/k3.png
+    resources/skin/mass.png resources/skin/chaos.png resources/skin/level.png resources/skin/length.png resources/skin/link.png
+    resources/skin/step_on0.png resources/skin/step_on1.png resources/skin/step_on2.png resources/skin/page_on.png
+    resources/skin/tab_on.png resources/skin/kick_ring.png)
 
 set(COLLAPSE_SOURCES
     src/PluginProcessor.cpp

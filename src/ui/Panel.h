@@ -47,7 +47,17 @@ private:
         float cx, cy, r;
         int style;                               /* 0 chrome, 1 dark glass */
         const char *label;
+        int spr = -1;                            /* the skin's sprite (the picture's own knob), -1 none */
     };
+    struct Skin {                                /* the approved picture, cleaned, and its live parts */
+        Skin();
+        juce::Image bg, knob[9], stepOn[3], pageOn, tabOn, ring;
+    };
+    static juce::Rectangle<float> skinSection(int s);
+    void skinText(juce::Graphics &g, const juce::String &s, juce::Rectangle<float> r, float size, juce::Colour c,
+                  juce::Justification j = juce::Justification::centred);
+    void paintSkin(juce::Graphics &g);
+    void paintZoomOverlay(juce::Graphics &g);
     enum Btn { B_NONE = -1, B_PLAY, B_STOP, B_PREV, B_NEXT, B_PERFORM, B_TAB0, B_INST0 = B_TAB0 + NTABS,
                B_MUTE0 = B_INST0 + 8, B_STEP0 = B_MUTE0 + 8, B_PAGE0 = B_STEP0 + 16, B_XPAD0 = B_PAGE0 + 4,
                B_PATNAME = B_XPAD0 + 5, B_SAVE, B_LOAD, B_RESET, B_MODE, B_STUDIO, B_ZLENS, B_ZPOD, B_ZSEQ, NBTN };
@@ -59,6 +69,8 @@ private:
 
     std::vector<Knob> knobs() const;
     std::vector<Button> buttons() const;
+    void skinKnobs(std::vector<Knob> &k) const;
+    void skinButtons(std::vector<Button> &b) const;
     juce::AffineTransform toScreen() const;      /* units -> pixels (with the zoom) */
     juce::Point<float> toUnits(juce::Point<float> px) const;
     int knobAt(juce::Point<float> u) const;

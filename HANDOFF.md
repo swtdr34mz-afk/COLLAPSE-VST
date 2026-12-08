@@ -37,3 +37,5 @@
 - **Noch nichts releasen** (Tom, 8.12.2026): PR #1 bleibt Entwurf mit Label `hold`.
 
 - 8.12.: Builds nur Windows (Mac bis 1.1.2027 gestrichen, Linux aus) in build.yml. PR #1: Labels hold+beta, mac entfernt. Beta-Post braucht noch: Homepage tools/beta.py ohne Mac-Pflicht + COLLAPSE-VST in der Liste, und das Repo öffentlich (oder eigenes Secret DISCORD_WEBHOOK_BETA).
+
+- 8.12. abends: Panel = Toms freigegebenes Bild (tools/skin/reference.png). tools/skin/make_skin.py macht daraus resources/skin (Hintergrund ohne Live-Texte, Knopf-Glas zum Drehen, Steps, Pillen). Live-Teile in src/ui/Skin.inc (Koordinaten = Bildpixel). Studio-Ansicht ist im Bild nicht vorgesehen und nicht erreichbar. Altes prozedurales Panel bleibt im Code (studio-Pfad).
