@@ -24,14 +24,61 @@ static bool maskFill(juce::Graphics &g, const juce::Path &p, bool recess = false
     return true;
 }
 
+juce::Path Look::organify(const juce::Path &src, float amp, uint32_t seed)
+{
+    std::vector<P> pts;
+    for (juce::PathFlatteningIterator it(src, {}, 0.6f); it.next();)
+        pts.push_back({it.x2, it.y2});
+    juce::Path out;
+    const size_t n = pts.size();
+    if (n < 3)
+        return src;
+    /* along the outline: slow swells, a few lumps, a fine tremor */
+    float len = 0.0f;
+    for (size_t i = 0; i < n; ++i) {
+        const P a = pts[i], b = pts[(i + 1) % n], c = pts[(i + n - 1) % n];
+        const P t = b - c;
+        const float tl = std::max(1e-3f, t.getDistanceFromOrigin());
+        const P nrm(t.y / tl, -t.x / tl);
+        len += a.getDistanceFrom(c);
+        const float o = amp * (0.75f * (organic::fbm(len * 0.012f, 0.3f, 3, seed) - 0.5f) * 2.0f
+                               + 0.35f * (organic::fbm(len * 0.06f, 4.1f, 2, seed + 9) - 0.5f) * 2.0f);
+        const P q = a + nrm * o;
+        if (i == 0)
+            out.startNewSubPath(q);
+        else
+            out.lineTo(q);
+    }
+    out.closeSubPath();
+    return out;
+}
+
 Look::Look()
 {
     bold = juce::Typeface::createSystemTypefaceFor(BinaryData::FiraSansBold_ttf, BinaryData::FiraSansBold_ttfSize);
     semi = juce::Typeface::createSystemTypefaceFor(BinaryData::FiraSansSemiBold_ttf, BinaryData::FiraSansSemiBold_ttfSize);
 
     using namespace geo;
-    lensBody.addEllipse(LX - LR, LY - LR, LR * 2, LR * 2);
-    clusterPath.addEllipse(TX - TR, TY - TR, TR * 2, TR * 2);
+    {
+        juce::Path e;
+        e.addEllipse(LX - LR, LY - LR, LR * 2, LR * 2);
+        lensBody = organify(e, 13.0f, 3u);
+        juce::Path l;
+        l.addEllipse(LX - LCD_R - 8, LY - LCD_R + 2, LCD_R * 2 + 14, LCD_R * 2 - 10);
+        lcdPath = organify(l, 16.0f, 17u);
+        juce::Path c;
+        c.addEllipse(TX - TR, TY - TR, TR * 2, TR * 2);
+        clusterPath = organify(c, 7.0f, 5u);
+        juce::Path t;
+        t.addRoundedRectangle(POD.getX() + 40, POD.getY() + 24, POD.getWidth() - 80, 46, 23);
+        tabPath = organify(t, 4.0f, 29u);
+        juce::Path w;
+        w.addRoundedRectangle(SEQ.getRight() - 400, SEQ.getY() + 26, 360, 82, 41);
+        patPath = organify(w, 6.0f, 31u);
+        juce::Path f;
+        f.addRoundedRectangle(POD.getX() + 36, POD.getY() + 86, POD.getWidth() - 150, POD.getHeight() - 130, 30);
+        fieldPath = organify(f, 7.0f, 41u);
+    }
     /* the arm: from the lens's shoulder up and over to the pod, a swoosh that thins */
     armPath.startNewSubPath(LX - 20, LY - LR + 10);
     armPath.cubicTo(LX + 230, LY - LR - 70, 640, 70, 760, 128);
@@ -50,6 +97,7 @@ Look::Look()
         podPath.cubicTo(r.getX() - 40, r.getY() + 250, r.getX() + 20, r.getY() + 120, r.getX() - 10, r.getY() + 70);
         podPath.quadraticTo(r.getX() - 6, r.getY(), r.getX() + 70, r.getY());
         podPath.closeSubPath();
+        podPath = organify(podPath, 11.0f, 7u);
     }
     {   /* the sequencer's pod: long, its ends rounded like a seed */
         auto r = SEQ;
@@ -63,6 +111,7 @@ Look::Look()
         seqPath.lineTo(r.getX(), r.getY() + 70);
         seqPath.quadraticTo(r.getX(), r.getY(), r.getX() + 90, r.getY());
         seqPath.closeSubPath();
+        seqPath = organify(seqPath, 9.0f, 13u);
     }
     /* the veins: along the arm, round the lens, along the pods' edges */
     {
@@ -95,12 +144,13 @@ void Look::smokedChrome(juce::Graphics &g, const juce::Path &p, juce::Rectangle<
     if (maskFill(g, p))
         return;
     auto c = [bright](juce::uint32 v) { return juce::Colour(v).withMultipliedBrightness(bright); };
-    juce::ColourGradient gr(c(0xff6d787e), b.getX(), b.getY(), c(0xff0a0d0f), b.getX(), b.getBottom(), false);
-    gr.addColour(0.12, c(0xff222a2e));
-    gr.addColour(0.30, c(0xff8b979e));          /* the horizon: the room's light in the dark mirror */
-    gr.addColour(0.34, c(0xff2a3338));
-    gr.addColour(0.55, c(0xff12171a));
-    gr.addColour(0.80, c(0xff3a454b));
+    /* old metal: olive-grey, worn, centuries of hands on it (the dark mirror long gone dull) */
+    juce::ColourGradient gr(c(0xff7c7a68), b.getX(), b.getY(), c(0xff0d0d0a), b.getX(), b.getBottom(), false);
+    gr.addColour(0.12, c(0xff2c2b23));
+    gr.addColour(0.30, c(0xff8a8672));
+    gr.addColour(0.34, c(0xff38362c));
+    gr.addColour(0.55, c(0xff191812));
+    gr.addColour(0.80, c(0xff47443a));
     g.setGradientFill(gr);
     g.fillPath(p);
     {   /* the lamp, upper right: a soft streak, only where the surface faces it */
@@ -132,9 +182,9 @@ void Look::ribs(juce::Graphics &g, const juce::Path &along, float width, float s
         r.addRoundedRectangle(-spacing * 0.32f, -width * 0.5f, spacing * 0.64f, width, spacing * 0.3f);
         r.applyTransform(juce::AffineTransform::rotation(ang).translated(a));
         const auto bb = r.getBounds();
-        juce::ColourGradient gr(juce::Colour(0xff9aa6ad), bb.getX(), bb.getY(), juce::Colour(0xff0d1113), bb.getX(),
-                                bb.getBottom(), false);
-        gr.addColour(0.45, juce::Colour(0xff3c474d));
+        juce::ColourGradient gr(juce::Colour(0xff6f7377), bb.getX(), bb.getY(), juce::Colour(0xff0a0b0c), bb.getX(),
+                                bb.getBottom(), false);   /* (the ribs: dark steel bands) */
+        gr.addColour(0.45, juce::Colour(0xff2a2d30));
         if (maskFill(g, r))
             continue;
         g.setGradientFill(gr);
@@ -167,6 +217,30 @@ void Look::cable(juce::Graphics &g, P a, P c1, P c2, P b, float thick, juce::Col
     g.setColour(juce::Colours::white.withAlpha(0.18f));
     g.strokePath(p, juce::PathStrokeType(thick * 0.12f), juce::AffineTransform::translation(0, -thick * 0.3f));
     const float len = p.getLength();
+    auto band = [&](float d, float w, float grow, juce::Colour col0) {   /* a ring round the cable at d */
+        const P q = p.getPointAlongPath(d), q2 = p.getPointAlongPath(juce::jmin(d + 1.0f, len));
+        const float ang = std::atan2(q2.y - q.y, q2.x - q.x);
+        juce::Path r;
+        r.addRoundedRectangle(-w * 0.5f, -thick * 0.5f * grow, w, thick * grow, w * 0.4f);
+        r.applyTransform(juce::AffineTransform::rotation(ang).translated(q));
+        const auto bb = r.getBounds();
+        juce::ColourGradient gg(col0.brighter(0.6f), bb.getX(), bb.getY(), juce::Colour(0xff060606), bb.getX(), bb.getBottom(), false);
+        gg.addColour(0.4, col0);
+        g.setGradientFill(gg);
+        g.fillPath(r);
+        g.setColour(juce::Colours::black.withAlpha(0.8f));
+        g.strokePath(r, juce::PathStrokeType(0.8f));
+    };
+    /* the couplings at both ends: bells, flared, banded */
+    for (int e = 0; e < 2; ++e) {
+        const float d0 = e == 0 ? 2.0f : len - 2.0f, dir = e == 0 ? 1.0f : -1.0f;
+        for (int k = 0; k < 4; ++k)
+            band(d0 + dir * (float)k * thick * 0.35f, thick * 0.32f, 1.9f - 0.22f * (float)k, juce::Colour(0xff4d4a3e));
+    }
+    /* coils: a stretch of tight rings now and then */
+    for (float d = len * 0.3f; d < len * 0.75f; d += len * 0.45f)
+        for (int k = 0; k < 7; ++k)
+            band(d + (float)k * thick * 0.28f, thick * 0.18f, 1.25f, juce::Colour(0xff3a3c3e));
     for (float d = thick; d < len - thick; d += thick * 1.4f) {   /* the rings */
         const P q = p.getPointAlongPath(d), q2 = p.getPointAlongPath(d + 1.0f);
         const float ang = std::atan2(q2.y - q.y, q2.x - q.x) + juce::MathConstants<float>::halfPi;
@@ -211,7 +285,7 @@ void Look::well(juce::Graphics &g, const juce::Path &p)
     const auto b = p.getBounds();
     g.setColour(juce::Colours::black);
     g.fillPath(p);
-    juce::ColourGradient gr(juce::Colour(0xff0d3a3a), b.getCentreX(), b.getCentreY() - b.getHeight() * 0.2f,
+    juce::ColourGradient gr(juce::Colour(0xff073840), b.getCentreX(), b.getCentreY() - b.getHeight() * 0.2f,
                             juce::Colour(0xff031011), b.getCentreX(), b.getBottom(), true);
     g.setGradientFill(gr);
     g.fillPath(p, juce::AffineTransform::scale(0.97f, 0.94f, b.getCentreX(), b.getCentreY()));
@@ -249,7 +323,7 @@ juce::Image Look::renderBackground(float sc) const
             rib.cubicTo(x + 24, 300, x - 18, 600, x + 8, 900);
             g.strokePath(rib, juce::PathStrokeType(13.0f));
         }
-        juce::ColourGradient haze(juce::Colour(0x5520d0c0), LX, LY, juce::Colours::transparentBlack, LX + 700, LY, true);
+        juce::ColourGradient haze(juce::Colour(0x5520c8e0), LX, LY, juce::Colours::transparentBlack, LX + 700, LY, true);
         g.setGradientFill(haze);
         g.fillRect(0.0f, 0.0f, 1440.0f, 900.0f);
         }
@@ -257,7 +331,7 @@ juce::Image Look::renderBackground(float sc) const
         /* cables and sinews, behind the modules */
         cable(g, {LX - 150, LY + 190}, {LX - 230, 560}, {90, 600}, {140, 660}, 22.0f, col::teal);
         cable(g, {LX - 90, LY + 220}, {LX - 120, 620}, {300, 610}, {330, 655}, 15.0f, col::tealDim);
-        cable(g, {1340, POD.getBottom() - 40}, {1400, 610}, {1330, 620}, {1300, 655}, 26.0f, col::amber.withAlpha(0.5f));
+        cable(g, {1340, POD.getBottom() - 40}, {1400, 610}, {1330, 620}, {1300, 655}, 26.0f, col::amber.withAlpha(0.45f));
         cable(g, {POD.getX() + 120, POD.getBottom() - 10}, {POD.getX() + 90, 610}, {640, 600}, {600, 655}, 18.0f, col::teal);
         cable(g, {LX + 200, LY + 120}, {640, 420}, {660, 330}, {POD.getX() + 10, 330}, 14.0f, col::tealDim);
         cable(g, {TX + 40, TY + 70}, {170, 210}, {60, 260}, {LX - 235, LY - 20}, 12.0f, col::teal);
@@ -296,9 +370,7 @@ juce::Image Look::renderBackground(float sc) const
             ++gRaised;
             smokedChrome(g, bez, bez.getBounds().reduced(-30), 0.8f);
             --gRaised;
-            juce::Path lcd;
-            lcd.addEllipse(LX - LCD_R, LY - LCD_R, LCD_R * 2, LCD_R * 2);
-            well(g, lcd);
+            well(g, lcdPath);
         }
         /* the macro dials' sockets, ribbed collars */
         for (auto [x, y, r] : {std::tuple<float, float, float>{MX, MY, MR}, {CX, CY, CR}}) {
@@ -323,11 +395,8 @@ juce::Image Look::renderBackground(float sc) const
                       s.cubicTo(POD.getX() - 22, POD.getY() + 230, POD.getX() + 8, POD.getY() + 330, POD.getX() + 6, POD.getBottom() - 120); return s; }(),
              26.0f, 16.0f, 0.0f, 1.0f);
         {
-            juce::Path tabs;
-            tabs.addRoundedRectangle(POD.getX() + 40, POD.getY() + 24, POD.getWidth() - 80, 46, 23);
-            well(g, tabs);
-            juce::Path inner;   /* the knobs' field: a darker inset */
-            inner.addRoundedRectangle(POD.getX() + 36, POD.getY() + 86, POD.getWidth() - 150, POD.getHeight() - 130, 30);
+            well(g, tabPath);
+            const juce::Path &inner = fieldPath;   /* the knobs' field: a darker inset */
             if (gMask == M_RECESS) { g.setColour(juce::Colours::white.withAlpha(0.5f)); g.fillPath(inner); }
             if (gMask == M_NONE) {
             juce::ColourGradient ig(juce::Colour(0xff05080a), 0, POD.getY() + 86, juce::Colour(0xff1b2226), 0,
@@ -346,9 +415,7 @@ juce::Image Look::renderBackground(float sc) const
         for (int i = 0; i < 8; ++i)
             socket(g, {SEQ.getX() + 80 + (float)i * 118, SEQ.getY() + 66}, 40);
         {
-            juce::Path pw;
-            pw.addRoundedRectangle(SEQ.getRight() - 400, SEQ.getY() + 26, 360, 82, 41);
-            well(g, pw);
+            well(g, patPath);
             juce::Path rail;
             rail.addRoundedRectangle(SEQ.getX() + 30, SEQ.getY() + 128, SEQ.getWidth() - 60, 56, 28);
             if (gMask == M_RECESS) { g.setColour(juce::Colours::white); g.fillPath(rail); }
@@ -419,14 +486,14 @@ juce::Image Look::renderBackground(float sc) const
             const float r = 0.25f + 0.6f * U(rng);
             g.fillEllipse(p.x - r, p.y - r, r * 2, r * 2);
         }
-        for (int i = 0; i < 140; ++i) {          /* hairline scratches in the chrome */
+        for (int i = 0; i < 700; ++i) {          /* scratches: centuries of them */
             const P p(U(rng) * 1440.0f, U(rng) * 900.0f);
             if (!(lensBody.contains(p) || podPath.contains(p) || seqPath.contains(p) || armPath.contains(p)))
                 continue;
             if (p.getDistanceFrom({LX, LY}) < LCD_R + 6)
                 continue;
-            const float a = U(rng) * 3.14f, l = 6.0f + 30.0f * U(rng);
-            g.setColour(juce::Colours::white.withAlpha(0.05f + 0.08f * U(rng)));
+            const float a = U(rng) * 3.14f, l = 3.0f + 40.0f * U(rng) * U(rng);
+            g.setColour((U(rng) < 0.7f ? juce::Colours::white : juce::Colours::black).withAlpha(0.05f + 0.10f * U(rng)));
             g.drawLine(p.x, p.y, p.x + std::cos(a) * l, p.y + std::sin(a) * l, 0.5f);
         }
     }

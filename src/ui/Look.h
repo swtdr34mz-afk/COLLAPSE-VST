@@ -15,8 +15,10 @@ namespace cui
 /* the palette: teal light, amber for what is active, the LCD's glow */
 namespace col
 {
-const juce::Colour teal{0xff3ff0dc}, tealDim{0xff1d6f68}, amber{0xffffa53a}, red{0xffff4a3a}, lcd{0xff0a2a2b},
-    ink{0xff8ffbee}, label{0xffb9d6d4}, labelDim{0xff6f8a89};
+/* (laser green the light of it all, cyan what is active now - the names kept: 'teal' the green, 'amber' the cyan;
+ * never pink, never purple) */
+const juce::Colour teal{0xff3dff6e}, tealDim{0xff166f36}, amber{0xff2fe6ff}, red{0xffff5a2a}, lcd{0xff04240c},
+    ink{0xff8dff5a}, label{0xffc2d6b0}, labelDim{0xff7a8a6a};
 }
 
 /* where the modules sit (units) */
@@ -40,6 +42,9 @@ public:
 
     /* the shapes the panel uses again in its moving parts */
     juce::Path lensBody, armPath, podPath, seqPath, clusterPath;
+    juce::Path lcdPath, tabPath, patPath, fieldPath;   /* the windows: grown, never round */
+    /* a shape grown out of a drawn one: its outline pushed in and out (amp units), a seed for each */
+    static juce::Path organify(const juce::Path &p, float amp, uint32_t seed);
     std::vector<juce::Path> veins;               /* channels the light pulses along */
 
     /* materials (in units, the graphics context already scaled) */

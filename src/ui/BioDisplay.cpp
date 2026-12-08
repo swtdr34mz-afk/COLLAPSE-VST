@@ -53,6 +53,39 @@ void BioDisplay::build(float d)
             edge[(size_t)(y * w + x)] = juce::jlimit(0.0f, 1.0f, 1.0f - (b - a) / (cp * 0.55f));
         }
     });
+    {   /* the shape, and how deep inside it each pixel is (a soft edge: the meniscus) */
+        juce::Image m(juce::Image::SingleChannel, w, h, true);
+        {
+            juce::Graphics g(m);
+            g.addTransform(juce::AffineTransform::translation(-area.getX(), -area.getY()).scaled(d));
+            g.setColour(juce::Colours::white);
+            g.fillPath(shape);
+        }
+        mask.assign((size_t)(w * h), 0.0f);
+        juce::Image::BitmapData bd(m, juce::Image::BitmapData::readOnly);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                mask[(size_t)(y * w + x)] = bd.getPixelColour(x, y).getFloatAlpha();
+        deep = mask;
+        const int r = std::max(1, (int)(5.0f * d));
+        std::vector<float> tmp(deep.size());
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    float a = 0;
+                    for (int k = -r; k <= r; ++k)
+                        a += deep[(size_t)(y * w + juce::jlimit(0, w - 1, x + k))];
+                    tmp[(size_t)(y * w + x)] = a / (float)(2 * r + 1);
+                }
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    float a = 0;
+                    for (int k = -r; k <= r; ++k)
+                        a += tmp[(size_t)(juce::jlimit(0, h - 1, y + k) * w + x)];
+                    deep[(size_t)(y * w + x)] = a / (float)(2 * r + 1);
+                }
+        }
+    }
     content = juce::Image(juce::Image::ARGB, w, h, true);
     out = juce::Image(juce::Image::ARGB, w, h, true);
     light = juce::Image(juce::Image::ARGB, w, h, true);
@@ -98,45 +131,58 @@ void BioDisplay::update(float d, float t, const std::function<void(juce::Graphic
         }
     }
     juce::Image::BitmapData dst(out, juce::Image::BitmapData::writeOnly), lit(light, juce::Image::BitmapData::writeOnly);
-    const float cx = (float)w * 0.5f, cy = (float)h * 0.5f;
+    const float cx = (float)w * 0.5f, cy = (float)h * 0.5f, A = 1.9f * made;   /* (the water's waver, px) */
     organic::parallelRows(h, [&](int y) {
         for (int x = 0; x < w; ++x) {
-            float shape = 1.0f;
-            if (round) {
-                const float dx = ((float)x + 0.5f - cx) / cx, dy = ((float)y + 0.5f - cy) / cy, rr = std::sqrt(dx * dx + dy * dy);
-                shape = juce::jlimit(0.0f, 1.0f, (1.0f - rr) * cx);
-            } else {
-                const float rad = (float)h * 0.5f, ax = std::max(0.0f, std::abs((float)x + 0.5f - cx) - (cx - rad));
-                const float dy = (float)y + 0.5f - cy, rr = std::sqrt(ax * ax + dy * dy);
-                shape = juce::jlimit(0.0f, 1.0f, rad - rr);
-            }
-            if (shape <= 0.0f) {
+            const size_t i0 = (size_t)(y * w + x);
+            const float shp = mask[i0];
+            if (shp <= 0.0f) {
                 dst.setPixelColour(x, y, juce::Colours::transparentBlack);
                 lit.setPixelColour(x, y, juce::Colours::transparentBlack);
                 continue;
             }
-            const size_t i = (size_t)(y * w + x);
+            const float fx = (float)x / made, fy = (float)y / made;   /* (units: the same water at every size) */
+            /* swelling toward the eye: the middle magnified; the water wavering over it */
+            const float dxc = ((float)x - cx) / cx, dyc = ((float)y - cy) / cy, rr2 = juce::jmin(1.0f, dxc * dxc + dyc * dyc);
+            const float mag = 1.0f - 0.07f * (1.0f - rr2) * deep[i0];
+            const float wx = std::sin(0.045f * fy + t * 1.7f + 1.3f * std::sin(0.031f * fx - t * 0.8f)) + 0.6f * std::sin(0.07f * (fx + fy) - t * 2.3f);
+            const float wy = std::sin(0.041f * fx - t * 1.4f + 1.1f * std::sin(0.036f * fy + t * 0.6f)) + 0.6f * std::sin(0.06f * (fx - fy) + t * 1.9f);
+            const int sx = juce::jlimit(0, w - 1, (int)(cx + ((float)x - cx) * mag + A * wx * deep[i0]));
+            const int sy = juce::jlimit(0, h - 1, (int)(cy + ((float)y - cy) * mag + A * wy * deep[i0]));
+            const size_t i = (size_t)(sy * w + sx);
             const auto &c = cells[(size_t)idx[i]];
             const float e = edge[i], flick = 0.82f + 0.18f * std::sin(t * c.rate * 3.0f + c.phase);
             const float heart = (1.0f - e * e) * 0.9f + 0.1f, core = std::pow(1.0f - e, 4.0f) * 0.45f;
             /* the membrane between the cells: dark, wet, a little of their light bleeding into it */
-            const float m = 0.02f + 0.04f * organic::vnoise((float)x * 0.06f, (float)y * 0.06f, seed);
-            float r = 0.01f + m * 0.3f + (c.r * heart + c.r * core) * flick;
+            const float m = 0.02f + 0.04f * organic::vnoise(fx * 0.5f, fy * 0.5f, seed);
+            float r = 0.008f + m * 0.25f + (c.r * heart + c.r * core) * flick;
             float g = 0.03f + m + (c.g * heart + c.g * core) * flick;
-            float b = 0.035f + m + (c.b * heart + c.b * core) * flick;
+            float b = 0.04f + m * 1.1f + (c.b * heart + c.b * core) * flick;
             const float lum = juce::jmax(r, g, b);
-            r += 0.12f * lum * e, g += 0.12f * lum * e, b += 0.12f * lum * e;   /* (the light in the walls) */
+            r += 0.12f * lum * e, g += 0.12f * lum * e, b += 0.12f * lum * e;
+            /* light running over the water (caustics), the lamp in its bulge, the meniscus at its rim */
+            const float q = std::sin(0.05f * fx + 1.7f * std::sin(0.04f * fy + t * 0.9f) + t * 1.1f)
+                            * std::sin(0.047f * fy + 1.5f * std::sin(0.035f * fx - t * 0.7f) - t * 0.8f);
+            const float caust = std::pow(juce::jmax(0.0f, q), 7.0f) * 0.28f * deep[i0];
+            const float hx = cx * (1.45f + 0.05f * std::sin(t * 0.5f)), hy = cy * (0.42f + 0.04f * std::sin(t * 0.37f));
+            const float sd2 = (((float)x - hx) * ((float)x - hx) + ((float)y - hy) * ((float)y - hy)) / (cx * cx * 0.05f);
+            const float lamp = std::exp(-sd2) * 0.22f * deep[i0];
+            const float rim = juce::jlimit(0.0f, 1.0f, (0.85f - deep[i0]) * 2.0f);   /* the meniscus: darker, a lit lip */
+            const float lip = rim * juce::jmax(0.0f, -dxc * 0.5f - dyc * 0.8f);
+            r = r * (1.0f - 0.55f * rim) + caust * 0.45f + lamp + lip * 0.12f;
+            g = g * (1.0f - 0.55f * rim) + caust * 0.95f + lamp + lip * 0.25f;
+            b = b * (1.0f - 0.55f * rim) + caust * 1.0f + lamp + lip * 0.28f;
             const juce::Colour col((juce::uint8)juce::jlimit(0, 255, (int)(r * 255)), (juce::uint8)juce::jlimit(0, 255, (int)(g * 255)),
                                    (juce::uint8)juce::jlimit(0, 255, (int)(b * 255)));
-            dst.setPixelColour(x, y, col.withAlpha(shape));
+            dst.setPixelColour(x, y, col.withAlpha(shp));
             {   /* the light alone: its colour, as opaque as it is bright */
                 const float lr = (c.r * heart) * flick, lg = (c.g * heart) * flick, lb = (c.b * heart) * flick;
-                const float a = juce::jlimit(0.0f, 1.0f, juce::jmax(lr, lg, lb)) * shape;
-                auto *q = lit.getPixelPointer(x, y);
-                q[0] = (juce::uint8)juce::jlimit(0, 255, (int)(juce::jmin(lb, a) * 255));
-                q[1] = (juce::uint8)juce::jlimit(0, 255, (int)(juce::jmin(lg, a) * 255));
-                q[2] = (juce::uint8)juce::jlimit(0, 255, (int)(juce::jmin(lr, a) * 255));
-                q[3] = (juce::uint8)juce::jlimit(0, 255, (int)(a * 255));
+                const float a = juce::jlimit(0.0f, 1.0f, juce::jmax(lr, lg, lb)) * shp;
+                auto *qp = lit.getPixelPointer(x, y);
+                qp[0] = (juce::uint8)juce::jlimit(0, 255, (int)(juce::jmin(lb, a) * 255));
+                qp[1] = (juce::uint8)juce::jlimit(0, 255, (int)(juce::jmin(lg, a) * 255));
+                qp[2] = (juce::uint8)juce::jlimit(0, 255, (int)(juce::jmin(lr, a) * 255));
+                qp[3] = (juce::uint8)juce::jlimit(0, 255, (int)(a * 255));
             }
         }
     });

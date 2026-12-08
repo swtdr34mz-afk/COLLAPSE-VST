@@ -27,9 +27,9 @@ static const char *const INST_LINE[NINST] = {
 
 static juce::Colour instColour(int t)
 {
-    const uint16_t c = INST[t].rgb;
-    return juce::Colour((juce::uint8)(((c >> 11) & 31) * 255 / 31), (juce::uint8)(((c >> 5) & 63) * 255 / 63),
-                        (juce::uint8)((c & 31) * 255 / 31));
+    /* the late-90s future product: cyans and greens, ice and silver (no pink, no purple) */
+    static const juce::uint32 C[NINST] = {0xff2fe6ff, 0xff5fffd0, 0xffd8fbff, 0xff9dff3c, 0xffe6ff6a, 0xff19c78a, 0xff9fc7cf, 0xffc6ff9a};
+    return juce::Colour(C[t]);
 }
 
 /* every knob breathes its own way: 0 breathing, 1 a heartbeat, 2 a flicker, 3 a light that circles it; 0..1 now */
@@ -60,6 +60,24 @@ static juce::Point<float> gaze(int param, float t, float r)
     return {(organic::vnoise(k * 3.1f, ph, s) - 0.5f) * r * 0.16f, (organic::vnoise(k * 3.1f, ph + 7.0f, s) - 0.5f) * r * 0.16f};
 }
 
+/* light filaments: a thread of light tracing a shape's rim, never quite still */
+static void filament(juce::Graphics &g, const juce::Path &p, float t, juce::Colour c, float w, uint32_t seed)
+{
+    juce::Path f;
+    int i = 0;
+    for (juce::PathFlatteningIterator it(p, {}, 1.0f); it.next(); ++i) {
+        const float o = 1.6f * std::sin((float)i * 0.31f + t * (1.3f + 0.1f * (float)(seed % 7u))) + 1.0f * std::sin((float)i * 0.07f - t * 0.6f);
+        const juce::Point<float> q(it.x2 + o * 0.6f, it.y2 + o);
+        if (i == 0)
+            f.startNewSubPath(q);
+        else
+            f.lineTo(q);
+    }
+    f.closeSubPath();
+    g.setColour(c);
+    g.strokePath(f, juce::PathStrokeType(w));
+}
+
 /* the params of a tab, for the picked instrument (-1: none) */
 static std::array<int, 4> tabParams(int tab, int t)
 {
@@ -85,9 +103,16 @@ static juce::String shortName(int p)
 
 Panel::Panel(CollapseProcessor &p) : proc(p)
 {
-    lensD = std::make_unique<BioDisplay>(R(LX - LCD_R + 4, LY - LCD_R + 4, (LCD_R - 4) * 2, (LCD_R - 4) * 2), 1.7f, true, 11u);
-    tabsD = std::make_unique<BioDisplay>(R(POD.getX() + 44, POD.getY() + 27, POD.getWidth() - 88, 40), 1.35f, false, 23u);
-    patD = std::make_unique<BioDisplay>(R(SEQ.getRight() - 396, SEQ.getY() + 30, 352, 74), 1.4f, false, 37u);
+    auto inset = [](const juce::Path &p, float k) {   /* (a window's water: a little inside its rim) */
+        auto b = p.getBounds();
+        juce::Path q(p);
+        q.applyTransform(juce::AffineTransform::scale((b.getWidth() - 2 * k) / b.getWidth(), (b.getHeight() - 2 * k) / b.getHeight(),
+                                                      b.getCentreX(), b.getCentreY()));
+        return q;
+    };
+    lensD = std::make_unique<BioDisplay>(inset(look->lcdPath, 4.0f), 1.7f, 11u);
+    tabsD = std::make_unique<BioDisplay>(inset(look->tabPath, 3.0f), 1.35f, 23u);
+    patD = std::make_unique<BioDisplay>(inset(look->patPath, 3.0f), 1.4f, 37u);
     setOpaque(true);
     setWantsKeyboardFocus(false);
     startTimerHz(30);
@@ -118,7 +143,8 @@ std::vector<Panel::Knob> Panel::knobs() const
         auto ps = tabParams(tab, t);
         for (int i = 0; i < 4; ++i)
             if (ps[(size_t)i] >= 0)
-                k.push_back({ps[(size_t)i], POD.getX() + 106 + (float)i * 140, POD.getY() + 222, 44, 0, nullptr});
+                k.push_back({ps[(size_t)i], POD.getX() + 106 + (float)i * 140, POD.getY() + 222,
+                             44.0f * (0.9f + 0.2f * (float)((ps[(size_t)i] * 7919) % 100) / 100.0f), 0, nullptr});
     } else {
         for (int c = 0; c < NTABS; ++c) {
             auto ps = tabParams(c, t);
@@ -311,6 +337,7 @@ void Panel::drawDynamic(juce::Graphics &g)
     drawTransport(g);
     lensD->update(partsMade, tsec, [this](juce::Graphics &gg) { drawLens(gg); });
     lensD->draw(g);
+    filament(g, look->lcdPath, tsec, col::ink.withAlpha(0.85f), 1.2f, 1u);
     text(g, "SPRING WEB", R(LX - 80, LY - LR + 28, 160, 18), 13,
          swtd::HelpSettings::zoom() ? col::teal : col::label.withAlpha(0.8f));
     drawPod(g);
@@ -353,9 +380,7 @@ void Panel::drawLens(juce::Graphics &g)
 {
     /* the hologram: radar rings, a slow sweep, the web of eight masses (pushed where the web has pushed them) */
     juce::Graphics::ScopedSaveState st(g);
-    juce::Path clip;
-    clip.addEllipse(LX - LCD_R + 6, LY - LCD_R + 6, (LCD_R - 6) * 2, (LCD_R - 6) * 2);
-    g.reduceClipRegion(clip);
+    g.reduceClipRegion(look->lcdPath);
     for (int i = 1; i <= 4; ++i) {
         const float r = LCD_R * 0.23f * (float)i;
         g.setColour(col::teal.withAlpha(0.08f + 0.02f * (float)i));
@@ -538,6 +563,7 @@ void Panel::drawPod(juce::Graphics &g)
         }
     });
     tabsD->draw(g);
+    filament(g, look->tabPath, tsec, col::ink.withAlpha(0.7f), 1.0f, 2u);
     const auto ic = instColour(t);
     text(g, juce::String(INST[t].name) + "   " + INST_LINE[t], R(POD.getX() + 50, POD.getY() + 86, 470, 22), 13,
          swtd::HelpSettings::zoom() ? col::teal : col::label, juce::Justification::centredLeft);
@@ -592,6 +618,7 @@ void Panel::drawSeq(juce::Graphics &g)
             text(gg, s, R(pw.getX() + x, pw.getY() + 48, 90, 24), 15, col::amber);
     });
     patD->draw(g);
+    filament(g, look->patPath, tsec, col::ink.withAlpha(0.7f), 1.0f, 3u);
     /* the steps (the picked track's page), or PERFORM's pads */
     const bool perf = proc.perform.load();
     const int page = proc.stepPage.load();
@@ -686,6 +713,9 @@ void Panel::drawPod(juce::Graphics &g, int key, R r, juce::Colour tint, juce::Co
 
 void Panel::drawGlow(juce::Graphics &g)
 {
+    filament(g, look->lcdPath, tsec, col::teal.withAlpha(0.9f), 3.0f, 1u);
+    filament(g, look->tabPath, tsec, col::teal.withAlpha(0.7f), 2.0f, 2u);
+    filament(g, look->patPath, tsec, col::teal.withAlpha(0.7f), 2.0f, 3u);
     lensD->drawLight(g);
     tabsD->drawLight(g);
     patD->drawLight(g);
@@ -730,6 +760,9 @@ void Panel::drawGlow(juce::Graphics &g)
         if (lit > 0.02f) {
             g.setColour(instColour(t).withAlpha(lit));
             g.fillEllipse(SEQ.getX() + 80 + (float)t * 118 - 30, SEQ.getY() + 36, 60, 60);
+            juce::Path rim;
+            rim.addEllipse(SEQ.getX() + 80 + (float)t * 118 - 38, SEQ.getY() + 28, 76, 76);
+            filament(g, rim, tsec * 2.0f, col::ink.withAlpha(lit), 2.5f, (uint32_t)t);
         }
     }
     const bool perf = proc.perform.load();
