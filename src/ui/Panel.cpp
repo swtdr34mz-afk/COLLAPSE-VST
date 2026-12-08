@@ -1,0 +1,871 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
+#include "Panel.h"
+#include "PluginProcessor.h"
+#include <cmath>
+
+static const juce::String DOT = juce::String::charToString((juce::juce_wchar)0x00B7);
+
+namespace cui
+{
+using namespace geo;
+using namespace collapse;
+using P = juce::Point<float>;
+using R = juce::Rectangle<float>;
+
+static const char *const TAB_NAME[Panel::NTABS] = {"SOUND", "ENGINE", "EXCITE", "MOTION", "WEB", "MASTER", "MUTATE", "CLOCK"};
+static const char *const INST_LINE[NINST] = {
+    "a drum head: a heavy centre on a stiffening spring, a ring of six",
+    "a head and eight wires under it: the rattle",
+    "a metal plate of eight modes, tied by springs that give way",
+    "a ball dropped on a small plate: a stutter that speeds up",
+    "three masses tuned to wood, skin, metal or glass",
+    "a string of sixteen masses, its pickup wobbling in time",
+    "a sheet of metal: gong, plate or bell, swelling as it rings",
+    "a string of twelve masses on a buzzing bridge, tuned"};
+
+static juce::Colour instColour(int t)
+{
+    const uint16_t c = INST[t].rgb;
+    return juce::Colour((juce::uint8)(((c >> 11) & 31) * 255 / 31), (juce::uint8)(((c >> 5) & 63) * 255 / 63),
+                        (juce::uint8)((c & 31) * 255 / 31));
+}
+
+/* the params of a tab, for the picked instrument (-1: none) */
+static std::array<int, 4> tabParams(int tab, int t)
+{
+    switch (tab) {
+    case Panel::T_SOUND: return {tp(t, TP_K1), tp(t, TP_K2), tp(t, TP_K3), tp(t, TP_K4)};
+    case Panel::T_ENGINE: return {tp(t, TP_FM), tp(t, TP_GRAIN), tp(t, TP_FILTER), tp(t, TP_CHAOS)};
+    case Panel::T_EXCITE: return {tp(t, TP_TYPE), tp(t, TP_HARD), tp(t, TP_POS), tp(t, TP_BOUNCE)};
+    case Panel::T_MOTION: return {tp(t, TP_RATE), tp(t, TP_DEPTH), tp(t, TP_SHAPE), tp(t, TP_TARGET)};
+    case Panel::T_WEB: return {gp(G_TENSION), gp(G_DAMP), gp(G_REACH), gp(G_DRIFT)};
+    case Panel::T_MASTER: return {gp(G_DRIVE), gp(G_SPACE), gp(G_PITCH), gp(G_GLITCH)};
+    case Panel::T_MUTATE: return {gp(G_ERODE), gp(G_MORPH), gp(G_ENTANGLE), gp(G_RIPPLE)};
+    default: return {gp(G_BPM), gp(G_SWING), gp(G_VOLUME), -1};
+    }
+}
+static juce::String shortName(int p)
+{
+    if (p < NINST * NTP) {
+        const int t = p / NTP, k = p % NTP;
+        return k <= TP_K4 ? INST[t].knob[k].name : trackParamName(k);
+    }
+    return globalParamName(p - NINST * NTP);
+}
+
+Panel::Panel(CollapseProcessor &p) : proc(p)
+{
+    setOpaque(true);
+    setWantsKeyboardFocus(false);
+    startTimerHz(30);
+}
+Panel::~Panel() { stopTimer(); }
+
+R Panel::sectionRect(int s)
+{
+    switch (s) {
+    case S_LENS: return {10, 0, 640, 640};
+    case S_POD: return POD.expanded(20, 20);
+    default: return {30, 628, 1012, 252};      /* (the pads and the steps: the whole pod would barely grow) */
+    }
+}
+
+/* -------------------------------------------------------------- layout --- */
+std::vector<Panel::Knob> Panel::knobs() const
+{
+    std::vector<Knob> k;
+    const int t = proc.picked.load();
+    k.push_back({gp(G_MASS), MX, MY, MR - 8, 1, "MASS"});
+    k.push_back({gp(G_CHAOS), CX, CY, CR - 6, 1, "CHAOS"});
+    const char *side[3] = {"LEVEL", "LENGTH", "LINK"};
+    const int sp[3] = {TP_LEVEL, TP_LEN, TP_LINK};
+    for (int i = 0; i < 3; ++i)
+        k.push_back({tp(t, sp[i]), POD.getRight() - 58, POD.getY() + 150 + (float)i * 100, 22, 1, side[i]});
+    if (!studio) {
+        auto ps = tabParams(tab, t);
+        for (int i = 0; i < 4; ++i)
+            if (ps[(size_t)i] >= 0)
+                k.push_back({ps[(size_t)i], POD.getX() + 106 + (float)i * 140, POD.getY() + 222, 44, 0, nullptr});
+    } else {
+        for (int c = 0; c < NTABS; ++c) {
+            auto ps = tabParams(c, t);
+            for (int r = 0; r < 4; ++r)
+                if (ps[(size_t)r] >= 0)
+                    k.push_back({ps[(size_t)r], POD.getX() + 72 + (float)c * 70, POD.getY() + 146 + (float)r * 70, 16,
+                                 c >= T_WEB ? 1 : 0, nullptr});
+        }
+    }
+    return k;
+}
+
+std::vector<Panel::Button> Panel::buttons() const
+{
+    std::vector<Button> b;
+    auto circ = [](float x, float y, float r) { return R(x - r, y - r, 2 * r, 2 * r); };
+    b.push_back({B_PLAY, circ(TX, TY, 26), true});
+    b.push_back({B_STOP, circ(TX, TY - 46, 16), true});
+    b.push_back({B_PREV, circ(TX - 46, TY, 16), true});
+    b.push_back({B_NEXT, circ(TX + 46, TY, 16), true});
+    b.push_back({B_PERFORM, circ(TX, TY + 46, 16), true});
+    const float tw = (POD.getWidth() - 80) / NTABS;
+    for (int i = 0; i < NTABS; ++i)
+        b.push_back({B_TAB0 + i, R(POD.getX() + 40 + tw * (float)i, POD.getY() + 24, tw, 46), false});
+    for (int i = 0; i < NINST; ++i) {
+        b.push_back({B_INST0 + i, circ(SEQ.getX() + 80 + (float)i * 118, SEQ.getY() + 66, 36), true});
+        b.push_back({B_MUTE0 + i, R(SEQ.getX() + 64 + (float)i * 118, SEQ.getY() + 106, 32, 16), false});
+    }
+    for (int i = 0; i < 16; ++i)
+        b.push_back({B_STEP0 + i, R(SEQ.getX() + 46 + (float)i * 62.0f, SEQ.getY() + 139, 54, 34), false});
+    if (!proc.perform.load())
+        for (int i = 0; i < 4; ++i)
+            b.push_back({B_PAGE0 + i, R(SEQ.getRight() - 340 + (float)i * 72, SEQ.getY() + 139, 62, 34), false});
+    else
+        for (int i = 0; i < 5; ++i)
+            b.push_back({B_XPAD0 + i, R(SEQ.getRight() - 340 + (float)i * 58, SEQ.getY() + 139, 52, 34), false});
+    const R pw(SEQ.getRight() - 400, SEQ.getY() + 26, 360, 82);
+    b.push_back({B_PATNAME, R(pw.getX() + 30, pw.getY() + 6, 300, 44), false});
+    b.push_back({B_SAVE, R(pw.getX() + 40, pw.getY() + 52, 90, 24), false});
+    b.push_back({B_LOAD, R(pw.getX() + 135, pw.getY() + 52, 90, 24), false});
+    b.push_back({B_RESET, R(pw.getX() + 230, pw.getY() + 52, 90, 24), false});
+    b.push_back({B_MODE, R(SEQ.getX() + 300, SEQ.getY() + 192, 200, 26), false});
+    b.push_back({B_STUDIO, R(SEQ.getX() + 520, SEQ.getY() + 192, 120, 26), false});
+    b.push_back({B_ZLENS, R(LX - 80, LY - LR + 26, 160, 22), false});
+    b.push_back({B_ZPOD, R(POD.getX() + 40, POD.getY() + 84, 420, 26), false});
+    b.push_back({B_ZSEQ, R(SEQ.getX() + 60, SEQ.getY() + 192, 200, 26), false});
+    return b;
+}
+
+juce::AffineTransform Panel::toScreen() const
+{
+    const float s = (float)getWidth() / W;
+    auto t = juce::AffineTransform::scale(s);
+    if (zoom >= 0 && zoomT > 0.0f) {
+        const R r = sectionRect(zoom);
+        const float z = juce::jmin(W / r.getWidth(), H / r.getHeight());
+        const float zz = 1.0f + (z - 1.0f) * zoomT;
+        const P c = r.getCentre() + (P(W * 0.5f, H * 0.5f) - r.getCentre()) * (1.0f - zoomT);
+        t = juce::AffineTransform::translation(-c.x, -c.y).scaled(zz).translated(W * 0.5f, H * 0.5f).scaled(s);
+    }
+    return t;
+}
+P Panel::toUnits(P px) const
+{
+    auto inv = toScreen().inverted();
+    inv.transformPoint(px.x, px.y);
+    return px;
+}
+
+int Panel::knobAt(P u) const
+{
+    auto k = knobs();
+    for (int i = (int)k.size() - 1; i >= 0; --i)
+        if (u.getDistanceFrom({k[(size_t)i].cx, k[(size_t)i].cy}) <= k[(size_t)i].r + 6)
+            return i;
+    return -1;
+}
+int Panel::buttonAt(P u) const
+{
+    for (const auto &b : buttons()) {
+        if (b.round ? u.getDistanceFrom(b.r.getCentre()) <= b.r.getWidth() * 0.5f : b.r.contains(u))
+            return b.id;
+    }
+    return B_NONE;
+}
+
+/* --------------------------------------------------------------- paint --- */
+void Panel::resized()
+{
+    repaint();
+}
+
+void Panel::text(juce::Graphics &g, const juce::String &t, R r, float size, juce::Colour c, juce::Justification j, bool bold)
+{
+    auto f = look->font(size, bold);
+    float sz = size;
+    while (sz > size * 0.8f && juce::GlyphArrangement::getStringWidth(f, t) > r.getWidth()) {   /* squeeze, never cut */
+        sz -= 0.5f;
+        f = look->font(sz, bold);
+    }
+    g.setFont(f);
+    g.setColour(c);
+    g.drawFittedText(t, r.toNearestInt(), j, 1, 0.8f);
+}
+
+void Panel::paint(juce::Graphics &g)
+{
+    const float phys = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const float s = (float)getWidth() / W;
+    float z = 1.0f;
+    if (zoom >= 0) {
+        const R r = sectionRect(zoom);
+        z = juce::jmin(W / r.getWidth(), H / r.getHeight());
+    }
+    const float want = std::ceil(s * phys * z * 4.0f) / 4.0f;
+    if (bg.isNull() || std::abs(want - bgMade) > 0.01f) {
+        bg = look->renderBackground(juce::jlimit(0.25f, 4.0f, want));
+        bgMade = juce::jlimit(0.25f, 4.0f, want);
+    }
+    g.fillAll(juce::Colours::black);
+    g.drawImageTransformed(bg, juce::AffineTransform::scale(1.0f / bgMade).followedBy(toScreen()));
+    {
+        juce::Graphics::ScopedSaveState st(g);
+        g.addTransform(toScreen());
+        drawDynamic(g);
+        if (zoom >= 0) {                         /* the rest dimmed */
+            juce::Path out;
+            out.addRectangle(-2000.0f, -2000.0f, 6000.0f, 6000.0f);
+            out.addRoundedRectangle(sectionRect(zoom), 24.0f);
+            out.setUsingNonZeroWinding(false);
+            g.setColour(juce::Colours::black.withAlpha(0.78f * zoomT));
+            g.fillPath(out);
+        }
+    }
+    if (zoom >= 0) {                             /* the way back: an X */
+        const float d = 34.0f;
+        R x(14, 14, d, d);
+        g.setColour(juce::Colours::black.withAlpha(0.7f));
+        g.fillEllipse(x);
+        g.setColour(col::teal);
+        g.drawEllipse(x, 1.5f);
+        g.drawLine(x.getX() + 11, x.getY() + 11, x.getRight() - 11, x.getBottom() - 11, 2.0f);
+        g.drawLine(x.getRight() - 11, x.getY() + 11, x.getX() + 11, x.getBottom() - 11, 2.0f);
+    }
+}
+
+void Panel::drawDynamic(juce::Graphics &g)
+{
+    /* the veins: light running along them, brighter when the web moves */
+    {
+        const float e = juce::jlimit(0.0f, 1.0f, energySm);
+        for (size_t i = 0; i < look->veins.size(); ++i) {
+            juce::Path d;
+            const float dash[2] = {10.0f + 30.0f * e, 46.0f};
+            juce::PathStrokeType(2.4f).createDashedStroke(d, look->veins[i], dash, 2);
+            juce::Path moved;
+            /* (the dashes move: drawn twice, shifted along by the phase, faded in and out) */
+            const float a = 0.25f + 0.6f * e;
+            g.setColour(col::teal.withAlpha(a * 0.35f));
+            g.strokePath(look->veins[i], juce::PathStrokeType(4.0f));
+            g.setColour((i == 2 ? col::amber : col::teal).withAlpha(a * (0.5f + 0.5f * std::sin(phase * 2.0f + (float)i))));
+            g.fillPath(d);
+        }
+    }
+    drawTransport(g);
+    drawLens(g);
+    drawPod(g);
+    drawSeq(g);
+    for (const auto &k : knobs())
+        drawKnob(g, k);
+}
+
+void Panel::drawTransport(juce::Graphics &g)
+{
+    auto chromeKey = [&](P c, float r, bool lit, juce::Colour lc) {
+        g.setColour(juce::Colours::black.withAlpha(0.6f));
+        g.fillEllipse(c.x - r - 2, c.y - r + 2, 2 * r + 4, 2 * r + 4);
+        juce::ColourGradient gr(juce::Colour(0xffb7c2c8), c.x - r * 0.4f, c.y - r * 0.6f, juce::Colour(0xff15191c), c.x + r * 0.5f,
+                                c.y + r, true);
+        gr.addColour(0.45, juce::Colour(0xff4a555b));
+        g.setGradientFill(gr);
+        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
+        if (lit) {
+            g.setColour(lc.withAlpha(0.35f));
+            g.fillEllipse(c.x - r - 6, c.y - r - 6, 2 * r + 12, 2 * r + 12);
+            g.setColour(lc);
+            g.drawEllipse(c.x - r, c.y - r, 2 * r, 2 * r, 2.0f);
+        }
+    };
+    const bool play = proc.playing.load(), perf = proc.perform.load();
+    chromeKey({TX, TY}, 26, play, col::teal);
+    chromeKey({TX, TY - 46}, 16, false, col::teal);
+    chromeKey({TX - 46, TY}, 16, false, col::teal);
+    chromeKey({TX + 46, TY}, 16, false, col::teal);
+    chromeKey({TX, TY + 46}, 16, perf, col::amber);
+    const auto ink = juce::Colour(0xff0b0e10);
+    g.setColour(play ? col::teal : ink);
+    juce::Path tri;
+    tri.addTriangle(TX - 7, TY - 11, TX - 7, TY + 11, TX + 12, TY);
+    g.fillPath(tri);
+    g.setColour(ink);
+    g.fillRect(TX - 5, TY - 51, 10.0f, 10.0f);
+    juce::Path pv, nx;
+    pv.addTriangle(TX - 40, TY - 6, TX - 40, TY + 6, TX - 51, TY);
+    nx.addTriangle(TX + 40, TY - 6, TX + 40, TY + 6, TX + 51, TY);
+    g.fillPath(pv);
+    g.fillPath(nx);
+    g.setColour(perf ? col::amber : ink);
+    g.fillEllipse(TX - 5, TY + 41, 10, 10);
+    text(g, "PERFORM", R(TX - 60, TY + 64, 120, 14), 11, perf ? col::amber : col::label);
+    text(g, "PATTERN", R(TX - 60, TY - 82, 120, 14), 11, col::label);
+}
+
+void Panel::drawLens(juce::Graphics &g)
+{
+    /* the hologram: radar rings, a slow sweep, the web of eight masses (pushed where the web has pushed them) */
+    juce::Graphics::ScopedSaveState st(g);
+    juce::Path clip;
+    clip.addEllipse(LX - LCD_R + 6, LY - LCD_R + 6, (LCD_R - 6) * 2, (LCD_R - 6) * 2);
+    g.reduceClipRegion(clip);
+    for (int i = 1; i <= 4; ++i) {
+        const float r = LCD_R * 0.23f * (float)i;
+        g.setColour(col::teal.withAlpha(0.08f + 0.02f * (float)i));
+        g.drawEllipse(LX - r, LY - r * 0.82f, 2 * r, 2 * r * 0.82f, 1.0f);
+    }
+    {
+        const float a = phase * 0.6f;
+        juce::Path sw;
+        sw.addPieSegment(LX - LCD_R, LY - LCD_R, LCD_R * 2, LCD_R * 2, a, a + 0.5f, 0.0f);
+        juce::ColourGradient gr(col::teal.withAlpha(0.12f), LX, LY, col::teal.withAlpha(0.0f),
+                                LX + LCD_R * std::sin(a), LY - LCD_R * std::cos(a), false);
+        g.setGradientFill(gr);
+        g.fillPath(sw);
+    }
+    const int topo = eng_topology(juce::roundToInt(proc.value(gp(G_CHAOS))));
+    const int picked = proc.picked.load();
+    P n[NINST];
+    for (int t = 0; t < NINST; ++t) {
+        const float a = (float)t / NINST * juce::MathConstants<float>::twoPi - juce::MathConstants<float>::halfPi;
+        const float rr = 108.0f + 10.0f * std::sin((float)t * 2.3f);
+        n[t] = {LX + rr * std::cos(a) + proc.disp[t][0].load() * 0.9f, LY + 4 + rr * 0.78f * std::sin(a) + proc.disp[t][1].load() * 0.7f};
+    }
+    auto tied = [topo](int i, int j) {
+        if (topo == 3)
+            return true;
+        if (topo == 2)
+            return i == 0 || j == 0;
+        if (std::abs(i - j) == 1)
+            return true;
+        return topo == 1 && ((i == 0 && (j == 7 || j == 5)) || (j == 0 && (i == 7 || i == 5)));
+    };
+    for (int i = 0; i < NINST; ++i)
+        for (int j = i + 1; j < NINST; ++j)
+            if (tied(i, j)) {
+                const float e = juce::jlimit(0.0f, 1.0f, proc.energy[i].load() + proc.energy[j].load());
+                g.setColour(col::teal.withAlpha(0.18f + 0.5f * e));
+                juce::Path l;
+                l.startNewSubPath(n[i]);
+                /* a spring: a little zigzag along the tie */
+                const P d = n[j] - n[i];
+                const float len = d.getDistanceFromOrigin();
+                const P u = d / juce::jmax(1.0f, len), v(-u.y, u.x);
+                const int zz = 10;
+                for (int k = 1; k < zz; ++k)
+                    l.lineTo(n[i] + d * ((float)k / zz) + v * ((k & 1) ? 3.5f : -3.5f) * (0.5f + e));
+                l.lineTo(n[j]);
+                g.strokePath(l, juce::PathStrokeType(1.1f));
+            }
+    for (int t = 0; t < NINST; ++t) {
+        const float e = juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.6f);
+        const auto c = instColour(t).interpolatedWith(col::ink, 0.4f);
+        const float r = 6.0f + 6.0f * e;
+        g.setColour(c.withAlpha(0.25f + 0.5f * e));
+        g.fillEllipse(n[t].x - r * 2, n[t].y - r * 2, r * 4, r * 4);
+        g.setColour(c.brighter(e));
+        g.fillEllipse(n[t].x - r, n[t].y - r, 2 * r, 2 * r);
+        if (t == picked) {
+            g.setColour(col::amber);
+            g.drawEllipse(n[t].x - 15, n[t].y - 15, 30, 30, 2.0f);
+        }
+        text(g, INST[t].tag, R(n[t].x - 30, n[t].y + 9, 60, 12), 10, col::ink.withAlpha(0.75f));
+    }
+    /* the words: the pattern, the clock, the knob last moved (its sweetspot big, as the FM-1 shows it) */
+    const int slot = proc.getCurrentProgram();
+    text(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), R(LX - 150, LY - 160, 300, 24), 19,
+         col::ink);
+    const bool host = proc.hostPlaying.load();
+    const bool daw = proc.value(gp(G_SEQMODE)) > 0.5f;
+    juce::String clock = juce::String(juce::roundToInt(proc.bpmNow.load())) + " BPM  ";
+    clock += daw ? "DAW: MIDI ONLY" : host ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
+    if (proc.nextPending.load())
+        clock += "  > NEXT";
+    text(g, clock, R(LX - 150, LY - 134, 300, 16), 12, col::ink.withAlpha(0.8f));
+    juce::String big, small;
+    if (lastTouched >= 0 && juce::Time::getMillisecondCounter() - touchedAt < 2500) {
+        big = valueText(lastTouched, proc.value(lastTouched));
+        small = (lastTouched < NINST * NTP ? juce::String(INST[lastTouched / NTP].name) + " " : juce::String()) + shortName(lastTouched);
+    } else {
+        big = valueText(gp(G_MASS), proc.value(gp(G_MASS))) + " " + DOT + " " + valueText(gp(G_CHAOS), proc.value(gp(G_CHAOS)));
+        small = "MASS " + DOT + " CHAOS";
+    }
+    text(g, big, R(LX - 160, LY + 112, 320, 30), 26, col::ink);
+    text(g, small, R(LX - 150, LY + 142, 300, 16), 12, col::ink.withAlpha(0.7f));
+    text(g, "SPRING WEB", R(LX - 80, LY - LR + 28, 160, 18), 13,
+         swtd::HelpSettings::zoom() ? col::teal : col::label.withAlpha(0.8f));
+}
+
+void Panel::drawKnob(juce::Graphics &g, const Knob &k)
+{
+    const float v01 = proc.param(k.param)->getValue();
+    const float a0 = -2.36f, a1 = 2.36f, a = a0 + (a1 - a0) * v01;
+    const P c(k.cx, k.cy);
+    const float r = k.r;
+    const uint32_t seed = (uint32_t)k.param * 2654435761u;
+    const float jit = (float)((seed >> 8) & 255u) / 255.0f - 0.5f;   /* no two alike: the highlight, the tint */
+    /* the value: a ring of light round it */
+    {
+        juce::Path arc;
+        arc.addCentredArc(c.x, c.y, r + 7, r + 7, 0.0f, a0, a, true);
+        const bool hot = k.param >= gp(G_ERODE) && k.param <= gp(G_RIPPLE);
+        const auto lc = hot ? col::amber : col::teal;
+        g.setColour(lc.withAlpha(0.25f));
+        g.strokePath(arc, juce::PathStrokeType(r > 30 ? 8.0f : 5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(lc);
+        g.strokePath(arc, juce::PathStrokeType(r > 30 ? 3.0f : 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        juce::Path track;
+        track.addCentredArc(c.x, c.y, r + 7, r + 7, 0.0f, a, a1, true);
+        g.setColour(juce::Colours::black.withAlpha(0.6f));
+        g.strokePath(track, juce::PathStrokeType(r > 30 ? 3.0f : 2.0f));
+    }
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.fillEllipse(c.x - r, c.y - r + r * 0.12f, 2 * r, 2 * r);
+    if (k.style == 0) {                          /* a chrome dome, knurled skirt */
+        juce::ColourGradient sk(juce::Colour(0xff3c464c), c.x, c.y - r, juce::Colour(0xff07090a), c.x, c.y + r, false);
+        g.setGradientFill(sk);
+        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
+        for (int i = 0; i < 40; ++i) {
+            const float t = (float)i / 40.0f * juce::MathConstants<float>::twoPi + a;
+            g.setColour(juce::Colours::white.withAlpha(0.08f + 0.1f * (std::sin(t) > 0.0f)));
+            g.drawLine(c.x + std::sin(t) * r * 0.86f, c.y - std::cos(t) * r * 0.86f, c.x + std::sin(t) * r,
+                       c.y - std::cos(t) * r, 1.0f);
+        }
+        const float d = r * 0.74f;
+        juce::ColourGradient dome(juce::Colour(0xffeef4f6), c.x - d * (0.35f + 0.1f * jit), c.y - d * 0.5f,
+                                  juce::Colour(0xff1c2226), c.x + d * 0.5f, c.y + d, true);
+        dome.addColour(0.35, juce::Colour(0xff7f8b92).withMultipliedBrightness(1.0f + 0.1f * jit));
+        dome.addColour(0.7, juce::Colour(0xff2b3338));
+        g.setGradientFill(dome);
+        g.fillEllipse(c.x - d, c.y - d, 2 * d, 2 * d);
+        g.setColour(juce::Colours::white.withAlpha(0.5f));       /* the lamp's spark */
+        g.fillEllipse(c.x + d * 0.25f, c.y - d * 0.62f, d * 0.28f, d * 0.14f);
+        g.setColour(juce::Colour(0xff0b0e10));
+        g.drawLine(c.x + std::sin(a) * d * 0.25f, c.y - std::cos(a) * d * 0.25f, c.x + std::sin(a) * d * 0.92f,
+                   c.y - std::cos(a) * d * 0.92f, juce::jmax(2.0f, r * 0.07f));
+    } else {                                     /* dark glass, a light inside that points */
+        juce::ColourGradient dome(juce::Colour(0xff56636a), c.x - r * 0.4f, c.y - r * 0.55f, juce::Colours::black,
+                                  c.x + r * 0.4f, c.y + r, true);
+        dome.addColour(0.4, juce::Colour(0xff161c1f));
+        g.setGradientFill(dome);
+        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
+        juce::ColourGradient core(col::teal.withAlpha(0.35f), c.x, c.y, col::teal.withAlpha(0.0f), c.x + r * 0.7f, c.y, true);
+        g.setGradientFill(core);
+        g.fillEllipse(c.x - r * 0.7f, c.y - r * 0.7f, r * 1.4f, r * 1.4f);
+        const P dot(c.x + std::sin(a) * r * 0.66f, c.y - std::cos(a) * r * 0.66f);
+        g.setColour(col::teal.withAlpha(0.35f));
+        g.fillEllipse(dot.x - r * 0.2f, dot.y - r * 0.2f, r * 0.4f, r * 0.4f);
+        g.setColour(col::ink);
+        g.fillEllipse(dot.x - r * 0.09f, dot.y - r * 0.09f, r * 0.18f, r * 0.18f);
+        g.setColour(juce::Colours::white.withAlpha(0.22f));
+        g.fillEllipse(c.x - r * 0.55f, c.y - r * 0.75f, r * 0.7f, r * 0.3f);
+    }
+    /* its name (and on the pod's big knobs, its sweetspot in a pill below) */
+    if (k.label != nullptr) {
+        if (k.param == gp(G_MASS) || k.param == gp(G_CHAOS))
+            text(g, k.label, R(c.x - 50, c.y - 7, 100, 14), r > 45 ? 13 : 11, col::ink);
+        else
+            text(g, k.label, R(c.x - 40, c.y + r + 10, 80, 14), 11, col::label);
+    } else if (r > 30) {
+        text(g, shortName(k.param), R(c.x - 66, c.y + r + 12, 132, 16), 13, col::label);
+        juce::Path pill;
+        const R pr(c.x - 60, c.y + r + 34, 120, 28);
+        pill.addRoundedRectangle(pr, 14);
+        Look::well(g, pill);
+        text(g, valueText(k.param, proc.value(k.param)), pr.reduced(8, 2), 14, col::ink);
+    } else {
+        text(g, shortName(k.param), R(c.x - 34, c.y + r + 8, 68, 13), 10, col::label);
+    }
+}
+
+void Panel::drawPod(juce::Graphics &g)
+{
+    const int t = proc.picked.load();
+    const float tw = (POD.getWidth() - 80) / NTABS;
+    for (int i = 0; i < NTABS; ++i) {
+        const R r(POD.getX() + 40 + tw * (float)i, POD.getY() + 24, tw, 46);
+        if (!studio && i == tab) {
+            juce::Path p;
+            p.addRoundedRectangle(r.reduced(4, 7), 16);
+            g.setColour(col::teal.withAlpha(0.85f));
+            g.fillPath(p);
+        }
+        text(g, TAB_NAME[i], r.reduced(4, 0), 12, !studio && i == tab ? juce::Colour(0xff031011) : col::ink);
+    }
+    const auto ic = instColour(t);
+    text(g, juce::String(INST[t].name) + "   " + INST_LINE[t], R(POD.getX() + 50, POD.getY() + 86, 470, 22), 13,
+         swtd::HelpSettings::zoom() ? col::teal : col::label, juce::Justification::centredLeft);
+    g.setColour(ic);
+    g.fillEllipse(POD.getX() + 40, POD.getY() + 94, 6, 6);
+    if (studio)
+        for (int c = 0; c < NTABS; ++c)
+            text(g, TAB_NAME[c], R(POD.getX() + 72 + (float)c * 70 - 34, POD.getY() + 106, 68, 12), 10,
+                 c >= T_WEB ? col::amber.withAlpha(0.8f) : col::ink.withAlpha(0.8f));
+    /* the output's lights along the pod's foot */
+    float pk = 0.0f;
+    for (int i = 0; i < NINST; ++i)
+        pk = juce::jmax(pk, proc.env[i].load());
+    const int lit = juce::roundToInt(juce::jlimit(0.0f, 1.0f, pk * 1.2f) * 22.0f);
+    for (int i = 0; i < 22; ++i) {
+        const R r(POD.getX() + 70 + (float)i * 24, POD.getBottom() - 34, 16, 12);
+        g.setColour(i < lit ? (i > 18 ? col::red : i > 14 ? col::amber : col::teal) : juce::Colour(0xff10181a));
+        g.fillRoundedRectangle(r, 3);
+    }
+}
+
+void Panel::drawSeq(juce::Graphics &g)
+{
+    const int picked = proc.picked.load();
+    const uint32_t mu = proc.mutes.load();
+    for (int t = 0; t < NINST; ++t) {
+        const P c(SEQ.getX() + 80 + (float)t * 118, SEQ.getY() + 66);
+        const float e = juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.8f), r = 34.0f;
+        const auto ic = instColour(t);
+        const bool muted = (mu >> t) & 1u;
+        juce::ColourGradient gr(ic.withMultipliedBrightness(0.35f + 0.65f * e).withAlpha(muted ? 0.35f : 1.0f), c.x, c.y - r * 0.3f,
+                                juce::Colour(0xff030506), c.x, c.y + r, true);
+        g.setGradientFill(gr);
+        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
+        g.setColour(juce::Colours::white.withAlpha(0.25f));
+        g.fillEllipse(c.x - r * 0.55f, c.y - r * 0.8f, r * 1.1f, r * 0.42f);
+        if (e > 0.05f) {
+            g.setColour(ic.withAlpha(0.3f * e));
+            g.fillEllipse(c.x - r - 10, c.y - r - 10, 2 * r + 20, 2 * r + 20);
+        }
+        g.setColour(t == picked ? col::amber : juce::Colours::black);
+        g.drawEllipse(c.x - r, c.y - r, 2 * r, 2 * r, t == picked ? 2.5f : 1.5f);
+        text(g, INST[t].name, R(c.x - 38, c.y - 7, 76, 14), 12, juce::Colours::white.withAlpha(muted ? 0.4f : 0.92f));
+        const R m(c.x - 16, SEQ.getY() + 106, 32, 16);
+        g.setColour(muted ? col::red : juce::Colour(0xff12191b));
+        g.fillRoundedRectangle(m.reduced(6, 4), 3);
+        text(g, "MUTE", m.translated(0, 9), 8.5f, col::labelDim);
+    }
+    /* the pattern window */
+    const R pw(SEQ.getRight() - 400, SEQ.getY() + 26, 360, 82);
+    const int slot = proc.getCurrentProgram();
+    text(g, "PATTERN " + juce::String(slot + 1).paddedLeft('0', 2) + "/" + juce::String(NPATTERNS) + "   "
+                + proc.slotName(slot) + (proc.slotEdited() ? " *" : ""),
+         R(pw.getX() + 30, pw.getY() + 12, 300, 22), 15, col::ink);
+    for (auto [x, s] : {std::pair<float, const char *>{40, "SAVE"}, {135, "LOAD"}, {230, "RESET"}})
+        text(g, s, R(pw.getX() + x, pw.getY() + 52, 90, 22), 12, col::amber);
+    /* the steps (the picked track's page), or PERFORM's pads */
+    const bool perf = proc.perform.load();
+    const int page = proc.stepPage.load();
+    const pattern_t pat = proc.slotCopy(slot);
+    const int len = pat.tr[picked].len, now = proc.trackStep[picked].load();
+    const uint32_t held = proc.padsHeld.load();
+    static const char *const PADS_SHORT[NPADS] = {"COLLAPSE", "ZERO-G", "BLK HOLE", "FREEZE", "REWIND", "REP 1/8", "REP 1/16",
+                                                  "REP 1/32", "TAPE", "SWEEP", "DRIFT", "AVALNCH", "UP", "DOWN", "BREAK",
+                                                  "DROP", "GATE", "HALF", "LO-FI", "THROW", "STUTTER"};
+    for (int i = 0; i < 16; ++i) {
+        const R r(SEQ.getX() + 46 + (float)i * 62.0f, SEQ.getY() + 139, 54, 34);
+        juce::Path p;
+        p.addRoundedRectangle(r, 17);
+        juce::Colour fill(0xff141a1d);
+        if (perf) {
+            fill = (held >> i) & 1u ? col::amber : juce::Colour(0xff2a1a0c);
+        } else {
+            const int s = page * 16 + i;
+            const int st = s < 64 ? (step_acc(&pat.tr[picked], s) ? 2 : step_on(&pat.tr[picked], s) ? 1 : 0) : 0;
+            if (s >= len)
+                fill = juce::Colour(0xff07090a);
+            else if (st == 2)
+                fill = col::teal;
+            else if (st == 1)
+                fill = col::tealDim;
+        }
+        juce::ColourGradient gr(fill.brighter(0.4f), r.getX(), r.getY(), fill.darker(0.6f), r.getX(), r.getBottom(), false);
+        g.setGradientFill(gr);
+        g.fillPath(p);
+        g.setColour(juce::Colours::black);
+        g.strokePath(p, juce::PathStrokeType(1.5f));
+        g.setColour(juce::Colours::white.withAlpha(0.22f));
+        g.fillRoundedRectangle(r.getX() + 8, r.getY() + 4, r.getWidth() - 16, 6, 3);
+        if (perf)
+            text(g, PADS_SHORT[i], r.reduced(3, 0), 9.5f, (held >> i) & 1u ? juce::Colours::black : col::amber);
+        else if (now >= 0 && now == page * 16 + i) {
+            g.setColour(col::amber);
+            g.fillRoundedRectangle(r.getX() + 10, r.getBottom() + 4, r.getWidth() - 20, 3, 1.5f);
+        }
+        if (!perf && (i & 3) == 0) {           /* the beats: a dot under every fourth */
+            g.setColour(col::labelDim);
+            g.fillEllipse(r.getCentreX() - 2, r.getBottom() + 10, 4, 4);
+        }
+    }
+    if (!perf) {
+        for (int i = 0; i < 4; ++i) {
+            const R r(SEQ.getRight() - 340 + (float)i * 72, SEQ.getY() + 139, 62, 34);
+            const bool on = i == page, used = i * 16 < len;
+            g.setColour(on ? col::teal : juce::Colour(0xff10171a));
+            g.fillRoundedRectangle(r, 10);
+            text(g, juce::String(i * 16 + 1) + "-" + juce::String(i * 16 + 16), r, 12,
+                 on ? juce::Colour(0xff031011) : used ? col::ink : col::labelDim);
+        }
+        text(g, "LENGTH " + juce::String(len), R(SEQ.getRight() - 340, SEQ.getY() + 118, 280, 16), 11, col::label);
+    } else {
+        for (int i = 0; i < 5; ++i) {
+            const R r(SEQ.getRight() - 340 + (float)i * 58, SEQ.getY() + 139, 52, 34);
+            const bool on = (held >> (16 + i)) & 1u;
+            g.setColour(on ? col::amber : juce::Colour(0xff2a1a0c));
+            g.fillRoundedRectangle(r, 10);
+            text(g, PADS_SHORT[16 + i], r.reduced(2, 0), 9.5f, on ? juce::Colours::black : col::amber);
+        }
+    }
+    /* the foot: the section's name, the sequencer's mode, STUDIO, the maker */
+    const bool daw = proc.value(gp(G_SEQMODE)) > 0.5f;
+    text(g, "SEQUENCER", R(SEQ.getX() + 60, SEQ.getY() + 194, 200, 22), 13,
+         swtd::HelpSettings::zoom() ? col::teal : col::label, juce::Justification::centredLeft);
+    text(g, juce::String(daw ? "DAWLESS  |  [DAW]" : "[DAWLESS]  |  DAW"), R(SEQ.getX() + 300, SEQ.getY() + 194, 200, 22), 13,
+         col::ink);
+    text(g, studio ? "[STUDIO]" : "STUDIO", R(SEQ.getX() + 520, SEQ.getY() + 194, 120, 22), 13, studio ? col::amber : col::ink);
+    text(g, "SWTDR34MZ", R(SEQ.getRight() - 260, SEQ.getY() + 194, 180, 22), 13, col::labelDim, juce::Justification::centredRight);
+}
+
+/* --------------------------------------------------------------- mouse --- */
+void Panel::mouseMove(const juce::MouseEvent &e)
+{
+    const P u = toUnits(e.position);
+    setMouseCursor(knobAt(u) >= 0 ? juce::MouseCursor::UpDownResizeCursor
+                   : buttonAt(u) != B_NONE ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void Panel::mouseDown(const juce::MouseEvent &e)
+{
+    if (zoom >= 0 && e.position.x < 56 && e.position.y < 56) {
+        zoom = -1;
+        zoomT = 0.0f;
+        repaint();
+        return;
+    }
+    const P u = toUnits(e.position);
+    const int k = knobAt(u);
+    if (k >= 0) {
+        const Knob kn = knobs()[(size_t)k];
+        auto *prm = proc.param(kn.param);
+        if (e.mods.isPopupMenu()) {              /* the host's menu (MIDI learn, automation) */
+            if (auto *ed = findParentComponentOfClass<juce::AudioProcessorEditor>())
+                if (auto *ctx = ed->getHostContext())
+                    if (auto menu = ctx->getContextMenuForParameter(prm))
+                        menu->showNativeMenu(ed->getMouseXYRelative());
+            return;
+        }
+        dragKnob = kn.param;
+        dragStart = e.position.y;
+        dragValue = prm->getValue();
+        prm->beginChangeGesture();
+        lastTouched = kn.param;
+        touchedAt = juce::Time::getMillisecondCounter();
+        return;
+    }
+    const int b = buttonAt(u);
+    if (zoom >= 0 && b == B_NONE && !sectionRect(zoom).contains(u)) {
+        zoom = -1;
+        zoomT = 0.0f;
+        repaint();
+        return;
+    }
+    press(b, e);
+}
+
+void Panel::mouseDrag(const juce::MouseEvent &e)
+{
+    if (dragKnob < 0)
+        return;
+    auto *prm = proc.param(dragKnob);
+    const float range = e.mods.isShiftDown() ? 1200.0f : 260.0f;
+    const float s = (float)getWidth() / W;
+    float v = juce::jlimit(0.0f, 1.0f, dragValue + (dragStart - e.position.y) / (range * s));
+    prm->setValueNotifyingHost(v);
+    touchedAt = juce::Time::getMillisecondCounter();
+    repaint();
+}
+
+void Panel::mouseUp(const juce::MouseEvent &)
+{
+    if (dragKnob >= 0)
+        proc.param(dragKnob)->endChangeGesture();
+    dragKnob = -1;
+    if (held >= 0) {
+        proc.padsHeld = proc.padsHeld.load() & ~(1u << held);
+        held = -1;
+    }
+}
+
+void Panel::mouseDoubleClick(const juce::MouseEvent &e)
+{
+    const int k = knobAt(toUnits(e.position));
+    if (k < 0)
+        return;
+    auto *prm = proc.param(knobs()[(size_t)k].param);
+    prm->beginChangeGesture();
+    prm->setValueNotifyingHost(prm->getDefaultValue());
+    prm->endChangeGesture();
+}
+
+void Panel::mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDetails &w)
+{
+    const int k = knobAt(toUnits(e.position));
+    if (k < 0)
+        return;
+    auto *prm = proc.param(knobs()[(size_t)k].param);
+    prm->beginChangeGesture();
+    prm->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, prm->getValue() + w.deltaY * 0.05f));
+    prm->endChangeGesture();
+    lastTouched = knobs()[(size_t)k].param;
+    touchedAt = juce::Time::getMillisecondCounter();
+}
+
+void Panel::press(int b, const juce::MouseEvent &e)
+{
+    const int picked = proc.picked.load();
+    const bool zoomOn = swtd::HelpSettings::zoom();
+    if (b == B_PLAY)
+        proc.setInternalPlay(!proc.internalPlaying());
+    else if (b == B_STOP)
+        proc.setInternalPlay(false);
+    else if (b == B_PREV || b == B_NEXT)
+        proc.selectSlot((proc.getCurrentProgram() + (b == B_NEXT ? 1 : NPATTERNS - 1)) % NPATTERNS);
+    else if (b == B_PERFORM)
+        proc.perform = !proc.perform.load();
+    else if (b >= B_TAB0 && b < B_TAB0 + NTABS) {
+        tab = b - B_TAB0;
+        studio = false;
+    } else if (b >= B_INST0 && b < B_INST0 + NINST) {
+        proc.picked = b - B_INST0;
+        proc.hit(b - B_INST0, e.mods.isShiftDown() ? 0.68f : 1.0f);
+    } else if (b >= B_MUTE0 && b < B_MUTE0 + NINST)
+        proc.mutes = proc.mutes.load() ^ (1u << (b - B_MUTE0));
+    else if (b >= B_STEP0 && b < B_STEP0 + 16) {
+        const int i = b - B_STEP0;
+        if (proc.perform.load()) {
+            held = i;
+            proc.padsHeld = proc.padsHeld.load() | (1u << i);
+        } else {
+            const int s = proc.stepPage.load() * 16 + i, st = proc.stepState(picked, s);
+            /* click: on / off; right click (or alt): accent */
+            const int next = e.mods.isPopupMenu() || e.mods.isAltDown() ? (st == 2 ? 1 : 2) : (st ? 0 : 1);
+            proc.setStep(picked, s, next);
+        }
+    } else if (b >= B_PAGE0 && b < B_PAGE0 + 4)
+        proc.stepPage = b - B_PAGE0;
+    else if (b >= B_XPAD0 && b < B_XPAD0 + 5) {
+        held = 16 + b - B_XPAD0;
+        proc.padsHeld = proc.padsHeld.load() | (1u << held);
+    } else if (b == B_PATNAME)
+        patternMenu();
+    else if (b == B_SAVE)
+        saveDialog();
+    else if (b == B_LOAD)
+        loadDialog();
+    else if (b == B_RESET)
+        proc.resetSlot();
+    else if (b == B_MODE) {
+        auto *prm = proc.param(gp(G_SEQMODE));
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost(prm->getValue() > 0.5f ? 0.0f : 1.0f);
+        prm->endChangeGesture();
+    } else if (b == B_STUDIO)
+        studio = !studio;
+    else if (zoomOn && (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ)) {
+        const int s = b == B_ZLENS ? S_LENS : b == B_ZPOD ? S_POD : S_SEQ;
+        zoom = zoom == s ? -1 : s;
+        zoomT = zoom >= 0 ? 0.05f : 0.0f;
+    }
+    repaint();
+}
+
+void Panel::patternMenu()
+{
+    juce::PopupMenu m;
+    for (int i = 0; i < NPATTERNS; ++i)
+        m.addItem(i + 1, juce::String(i + 1).paddedLeft('0', 2) + "  " + proc.slotName(i) + "   " + FACTORY[i].genre, true,
+                  i == proc.getCurrentProgram());
+    m.addSeparator();
+    m.addItem(100, "Save pattern as file...");
+    m.addItem(101, "Load pattern file...");
+    m.addItem(102, "Reset this slot to factory");
+    m.addItem(103, "Open the patterns folder");
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(),
+                    [sp = juce::Component::SafePointer<Panel>(this)](int r) {
+                        if (sp == nullptr || r == 0)
+                            return;
+                        if (r <= NPATTERNS)
+                            sp->proc.selectSlot(r - 1);
+                        else if (r == 100)
+                            sp->saveDialog();
+                        else if (r == 101)
+                            sp->loadDialog();
+                        else if (r == 102)
+                            sp->proc.resetSlot();
+                        else if (r == 103) {
+                            CollapseProcessor::patternFolder().createDirectory();
+                            CollapseProcessor::patternFolder().startAsProcess();
+                        }
+                    });
+}
+
+void Panel::saveDialog()
+{
+    CollapseProcessor::patternFolder().createDirectory();
+    chooser = std::make_unique<juce::FileChooser>(
+        "Save the pattern", CollapseProcessor::patternFolder().getChildFile(proc.slotName(proc.getCurrentProgram()) + ".collapse"),
+        "*.collapse");
+    chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                         [sp = juce::Component::SafePointer<Panel>(this)](const juce::FileChooser &fc) {
+                             if (sp != nullptr && fc.getResult() != juce::File())
+                                 sp->proc.savePatternFile(fc.getResult().withFileExtension("collapse"));
+                         });
+}
+
+void Panel::loadDialog()
+{
+    CollapseProcessor::patternFolder().createDirectory();
+    chooser = std::make_unique<juce::FileChooser>("Load a pattern", CollapseProcessor::patternFolder(), "*.collapse");
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [sp = juce::Component::SafePointer<Panel>(this)](const juce::FileChooser &fc) {
+                             if (sp != nullptr && fc.getResult().existsAsFile())
+                                 sp->proc.loadPatternFile(fc.getResult());
+                         });
+}
+
+void Panel::timerCallback()
+{
+    phase += 0.05f;
+    float e = 0.0f;
+    for (int t = 0; t < NINST; ++t)
+        e += proc.energy[t].load();
+    energySm += (e / 3.0f - energySm) * 0.2f;
+    if (zoom >= 0 && zoomT < 1.0f)
+        zoomT = juce::jmin(1.0f, zoomT + 0.2f);
+    repaint();
+}
+
+swtd::Found Panel::find(juce::Point<int> p)
+{
+    const P u = toUnits(p.toFloat());
+    swtd::Found f;
+    const int k = knobAt(u);
+    if (k >= 0) {
+        const int prm = knobs()[(size_t)k].param;
+        f.param = proc.param(prm);
+        f.label = shortName(prm).toUpperCase();
+        return f;
+    }
+    const int b = buttonAt(u);
+    if (b == B_PLAY) f.label = "PLAY";
+    else if (b == B_STOP) f.label = "STOP";
+    else if (b == B_PREV || b == B_NEXT || b == B_PATNAME) f.label = "PATTERN";
+    else if (b == B_PERFORM) f.label = "PERFORM";
+    else if (b >= B_TAB0 && b < B_TAB0 + NTABS) f.label = TAB_NAME[b - B_TAB0];
+    else if (b >= B_INST0 && b < B_INST0 + NINST) f.label = INST[b - B_INST0].name;
+    else if (b >= B_MUTE0 && b < B_MUTE0 + NINST) f.label = "MUTE";
+    else if (b >= B_STEP0 && b < B_STEP0 + 16) f.label = proc.perform.load() ? "PADS" : "STEPS";
+    else if (b >= B_PAGE0 && b < B_PAGE0 + 4) f.label = "PAGES";
+    else if (b >= B_XPAD0 && b < B_XPAD0 + 5) f.label = "PADS";
+    else if (b == B_SAVE) f.label = "SAVE";
+    else if (b == B_LOAD) f.label = "LOAD";
+    else if (b == B_RESET) f.label = "RESET";
+    else if (b == B_MODE) f.label = "DAWLESS";
+    else if (b == B_STUDIO) f.label = "STUDIO";
+    else if (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ) f.label = "ZOOM";
+    return f;
+}
+} // namespace cui

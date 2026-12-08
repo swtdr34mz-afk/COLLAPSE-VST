@@ -10,11 +10,15 @@
 - `dsp/core/`: dieselbe Engine als C++-Klasse (`collapse::Core`, eine pro Instanz). **Bitgenau geprüft** gegen das Original (Abweichung 2e-7). Neu: PLATE, STRING, `eng_hit_at` (samplegenau, mit Halbton für STRING), `eng_host`/`eng_host_step` (DAW-Transport), Float-Ausgang + Einzelsignale.
 - `dsp/patterns.cpp`: 16 Patterns (8 FM-1 + PLATE/STRING-Spuren, 8 neue), `factory_load`.
 - `dsp/Resampler.h`: Engine läuft fest bei 44,1 kHz (Klang wie auf dem Gerät), Sinc-Resampler zur Host-Rate.
-- `src/`: Prozessor fertig (Parameter für alle Knöpfe, Slots, Pattern-Dateien, MIDI, Host-Sync mit Swing, Einzelausgänge, Latenz gemeldet). Editor ist noch ein Platzhalter (GenericEditor).
+- `src/`: Prozessor fertig (Parameter für alle Knöpfe, Slots, Pattern-Dateien, MIDI, Host-Sync mit Swing, Einzelausgänge, Latenz gemeldet).
+- `src/ui/`: GUI v1 im Alien-Pod-Biomech-Look (Look.cpp: Hintergrund einmal pro Größe gerendert; Panel.cpp: Linse mit Hologramm-Netz, Transport-Cluster, MASS/CHAOS, Pod mit 8 Tabs oder STUDIO (alle Regler), Sequencer-Pod mit Pads, Mutes, Steps/Seiten, PERFORM-Pads, Pattern-Fenster mit SAVE/LOAD/RESET, Section Zoom, Tooltips, ?-Knopf). Bild: docs/panel.png. Snapshot: `-DCOLLAPSE_SNAPSHOT=ON`, `CollapseShot out.png [scale] [section] [studio]`.
 - Baut lokal (Linux, VST3). CI-Workflows von DRUMFRUIT übernommen (Namen angepasst), noch nicht gelaufen.
 - Repo ist **privat** – vor dem Release öffentlich machen (sonst können User nicht laden).
 
 ## Nächste Schritte
-1. GUI bauen im Alien-Pod-Biomech-Look (fotorealistisch, Render-Ansatz wie DRUMFRUIT `src/ui/Render.cpp`), Section Zoom, Fenstergröße (WindowSize.h), ?-Knopf/Tooltips (SwtdHelp.h), Rechtsklick-Host-Menü, Pattern-Menü, Step-Editor, PERFORM-Pads, COLOR-Schalter offen (nicht entschieden).
+1. Toms Feedback zur GUI v1 einarbeiten. Offen: echtes SWTDR34MZ-Logo als Bild (jetzt Text), mehr Biomechanik falls gewünscht. Weitere Skins: erst in der Woche ab 14.12.2026 (Tom, 8.12.); bis dahin nur dieser eine Skin, kein COLOR-Parameter.
 2. tests/: Engine-Tests (Port = FM-1, alle Patterns endlich ≤ -3 dBFS, Gehörschutz, Release-Länge, Host-Steps samplegenau, Resampler) + render_demo.
 3. Manual (tools/manuals im Homepage-Repo), Homepage-Karte (Drum Machines, eigene Idee → ohne „in the spirit of“), PR mit Label `hold` (neues Plugin).
+
+## Wichtig
+- **Noch nichts releasen** (Tom, 8.12.2026): PR #1 bleibt Entwurf mit Label `hold`.

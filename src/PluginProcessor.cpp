@@ -10,7 +10,7 @@ static const char *const TP_ID[NTP] = {"k1", "k2", "k3", "k4", "fm", "grain", "f
                                        "bounce", "rate", "depth", "shape", "target", "level", "len", "link"};
 static const char *const GP_ID[NGP] = {"mass", "chaos", "bpm", "swing", "drift", "drive", "space", "pitch", "glitch",
                                        "tension", "damp", "reach", "erode", "morph", "entangle", "ripple", "volume",
-                                       "seqmode", "color"};
+                                       "seqmode"};
 
 static juce::String paramId(int p)
 {
@@ -44,8 +44,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout CollapseProcessor::createLay
             r = {0.0f, 2.0f, 0.0f, 0.5f}, d = 1.0f;
         else if (g == G_SEQMODE)
             r = {0.0f, 1.0f, 1.0f}, d = 0.0f;
-        else if (g == G_COLOR)
-            r = {0.0f, (float)(NCOLORS - 1), 1.0f}, d = 0.0f;
         else if (g >= G_ERODE && g <= G_RIPPLE)
             d = 0.0f;
         auto attr = juce::AudioParameterFloatAttributes().withStringFromValueFunction(
@@ -126,7 +124,7 @@ void CollapseProcessor::loadSlotIntoParams(int i)
         const juce::SpinLock::ScopedLockType l(slotLock);
         fromPattern(slots[(size_t)i], v);
     }
-    for (int p = 0; p < NINST * NTP + G_REACH + 1; ++p)   /* (MUTATE, volume, the mode and the colour stay) */
+    for (int p = 0; p < NINST * NTP + G_REACH + 1; ++p)   /* (MUTATE, volume and the mode stay) */
         if (std::abs(value(p) - v[p]) > 0.001f)
             setValue(p, v[p]);
 }

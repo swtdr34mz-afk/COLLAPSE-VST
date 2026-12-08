@@ -70,6 +70,8 @@ set(COLLAPSE_SOURCES
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/Params.cpp
+    src/ui/Panel.cpp
+    src/ui/Look.cpp
     dsp/tables.cpp
     dsp/patterns.cpp)
 target_sources(Collapse PRIVATE ${COLLAPSE_SOURCES})
@@ -93,3 +95,14 @@ target_link_libraries(Collapse PRIVATE
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
 
+
+# a picture of the editor, without a window (tools/snapshot.cpp): -DCOLLAPSE_SNAPSHOT=ON
+option(COLLAPSE_SNAPSHOT "build CollapseShot, the editor's picture" OFF)
+if(COLLAPSE_SNAPSHOT)
+    juce_add_console_app(CollapseShot PRODUCT_NAME "CollapseShot")
+    target_sources(CollapseShot PRIVATE tools/snapshot.cpp ${COLLAPSE_SOURCES})
+    target_include_directories(CollapseShot PRIVATE dsp src)
+    target_compile_definitions(CollapseShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
+        JucePlugin_Build_Standalone=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0)
+    target_link_libraries(CollapseShot PRIVATE CollapseData juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()

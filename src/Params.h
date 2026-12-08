@@ -2,7 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 /* The host's parameters: every knob on the panel (so each has the host's menu, MIDI learn and automation). Each
  * instrument's 19 (its sound, ENGINE, EXCITE, MOTION, level, length, link), then the pattern's own (the macros, the
- * clock, the master, the web, MUTATE), then the plugin's (volume, the sequencer's mode, the colour). Values 0..127 as
+ * clock, the master, the web, MUTATE), then the plugin's (volume, the sequencer's mode). Values 0..127 as
  * on the FM-1 (lengths 1..64). */
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -13,12 +13,10 @@ namespace collapse
 enum TrackParam { TP_K1, TP_K2, TP_K3, TP_K4, TP_FM, TP_GRAIN, TP_FILTER, TP_CHAOS, TP_TYPE, TP_HARD, TP_POS, TP_BOUNCE,
                   TP_RATE, TP_DEPTH, TP_SHAPE, TP_TARGET, TP_LEVEL, TP_LEN, TP_LINK, NTP };
 enum GlobalParam { G_MASS, G_CHAOS, G_BPM, G_SWING, G_DRIFT, G_DRIVE, G_SPACE, G_PITCH, G_GLITCH, G_TENSION, G_DAMP,
-                   G_REACH, G_ERODE, G_MORPH, G_ENTANGLE, G_RIPPLE, G_VOLUME, G_SEQMODE, G_COLOR, NGP };
+                   G_REACH, G_ERODE, G_MORPH, G_ENTANGLE, G_RIPPLE, G_VOLUME, G_SEQMODE, NGP };
 constexpr int NPARAM = NINST * NTP + NGP;
 constexpr int tp(int inst, int k) { return inst * NTP + k; }
 constexpr int gp(int k) { return NINST * NTP + k; }
-constexpr int NCOLORS = 5;
-inline const char *const COLOR_NAME[NCOLORS] = {"LIME", "VIOLET", "CYAN", "PINK", "SILVER"};
 
 /* MIDI notes: the General MIDI drum map (KICK 36 .. PLATE 49), and the STRING played in tune on 60..84 (60: its note
  * as set) */
