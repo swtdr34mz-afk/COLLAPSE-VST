@@ -55,6 +55,12 @@ jobs:
           ONLY_MAC: ${{ inputs.only_mac && 'true' || 'false' }}
           WANT_MAC: ${{ (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'mac') || github.event.pull_request.head.repo.full_name == github.repository) && 'true' || 'false' }}
         run: |
+          # no Mac builds at all until 2027-01-01 (Actions minutes): not on releases, labels or manual runs
+          # for now (owner's call, 8.12.2026): Windows only - no Mac until 2027-01-01, no Linux until switched back on
+          if [ "$(date -u +%Y%m%d)" -lt 20270101 ]; then
+            if [ "$ONLY_MAC" = true ]; then m='[]'; else m='[{"os": "windows-latest", "name": "Windows"}]'; fi
+            echo "matrix=$m" >> "$GITHUB_OUTPUT"; echo "mac=false" >> "$GITHUB_OUTPUT"; echo "$m"; exit 0
+          fi
           if [ "$ONLY_MAC" = true ]; then m="[{\"os\": \"$MAC_RUNNER\", \"name\": \"macOS\"}]"
           elif [ "$WANT_MAC" = true ]; then m="[{\"os\": \"windows-latest\", \"name\": \"Windows\"},{\"os\": \"$MAC_RUNNER\", \"name\": \"macOS\"},{\"os\": \"ubuntu-22.04\", \"name\": \"Linux\"}]"
           else m='[{"os": "windows-latest", "name": "Windows"}, {"os": "ubuntu-22.04", "name": "Linux"}]'; fi
