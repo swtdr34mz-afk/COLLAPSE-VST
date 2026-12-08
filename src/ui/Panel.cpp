@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 #include "Panel.h"
 #include "PluginProcessor.h"
+#include "Organic.h"
 #include <cmath>
 
 static const juce::String DOT = juce::String::charToString((juce::juce_wchar)0x00B7);
@@ -176,6 +177,7 @@ int Panel::buttonAt(P u) const
 /* --------------------------------------------------------------- paint --- */
 void Panel::resized()
 {
+    resizedAt = juce::Time::getMillisecondCounter();   /* (while it moves: the pictures stretched, made anew at rest) */
     repaint();
 }
 
@@ -202,9 +204,14 @@ void Panel::paint(juce::Graphics &g)
         z = juce::jmin(W / r.getWidth(), H / r.getHeight());
     }
     const float want = std::ceil(s * phys * z * 4.0f) / 4.0f;
-    if (bg.isNull() || std::abs(want - bgMade) > 0.01f) {
+    const bool moving = juce::Time::getMillisecondCounter() - resizedAt < 350u;
+    if (bg.isNull() || (std::abs(want - bgMade) > 0.01f && !moving)) {
         bg = look->renderBackground(juce::jlimit(0.25f, 4.0f, want));
         bgMade = juce::jlimit(0.25f, 4.0f, want);
+    }
+    if (std::abs(partsMade - bgMade) > 0.001f) {
+        parts.clear();
+        partsMade = bgMade;
     }
     g.fillAll(juce::Colours::black);
     g.drawImageTransformed(bg, juce::AffineTransform::scale(1.0f / bgMade).followedBy(toScreen()));
@@ -212,6 +219,25 @@ void Panel::paint(juce::Graphics &g)
         juce::Graphics::ScopedSaveState st(g);
         g.addTransform(toScreen());
         drawDynamic(g);
+    }
+    {   /* the glow: what shines, drawn small, blurred twice (a tight halo and a wide bloom), laid over */
+        const int gw = juce::jmax(8, getWidth() / 4), gh = juce::jmax(8, getHeight() / 4);
+        juce::Image near(juce::Image::ARGB, gw, gh, true);
+        {
+            juce::Graphics gg(near);
+            gg.addTransform(toScreen().scaled(0.25f));
+            drawGlow(gg);
+        }
+        juce::Image wide = near.createCopy();
+        organic::blur(near, 2);
+        organic::blur(wide, 7);
+        g.setOpacity(1.0f);
+        g.drawImageTransformed(wide, juce::AffineTransform::scale(4.0f));
+        g.drawImageTransformed(near, juce::AffineTransform::scale(4.0f));
+    }
+    {
+        juce::Graphics::ScopedSaveState st(g);
+        g.addTransform(toScreen());
         if (zoom >= 0) {                         /* the rest dimmed */
             juce::Path out;
             out.addRectangle(-2000.0f, -2000.0f, 6000.0f, 6000.0f);
@@ -262,19 +288,8 @@ void Panel::drawDynamic(juce::Graphics &g)
 void Panel::drawTransport(juce::Graphics &g)
 {
     auto chromeKey = [&](P c, float r, bool lit, juce::Colour lc) {
-        g.setColour(juce::Colours::black.withAlpha(0.6f));
-        g.fillEllipse(c.x - r - 2, c.y - r + 2, 2 * r + 4, 2 * r + 4);
-        juce::ColourGradient gr(juce::Colour(0xffb7c2c8), c.x - r * 0.4f, c.y - r * 0.6f, juce::Colour(0xff15191c), c.x + r * 0.5f,
-                                c.y + r, true);
-        gr.addColour(0.45, juce::Colour(0xff4a555b));
-        g.setGradientFill(gr);
-        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
-        if (lit) {
-            g.setColour(lc.withAlpha(0.35f));
-            g.fillEllipse(c.x - r - 6, c.y - r - 6, 2 * r + 12, 2 * r + 12);
-            g.setColour(lc);
-            g.drawEllipse(c.x - r, c.y - r, 2 * r, 2 * r, 2.0f);
-        }
+        drawPod(g, 900 + juce::roundToInt(c.x * 3 + c.y), R(c.x - r, c.y - r, 2 * r, 2 * r), juce::Colour(0xff8fb8b4), lc,
+                lit ? 1.0f : 0.12f);
     };
     const bool play = proc.playing.load(), perf = proc.perform.load();
     chromeKey({TX, TY}, 26, play, col::teal);
@@ -282,7 +297,7 @@ void Panel::drawTransport(juce::Graphics &g)
     chromeKey({TX - 46, TY}, 16, false, col::teal);
     chromeKey({TX + 46, TY}, 16, false, col::teal);
     chromeKey({TX, TY + 46}, 16, perf, col::amber);
-    const auto ink = juce::Colour(0xff0b0e10);
+    const auto ink = juce::Colour(0xffcfe8e4).withAlpha(0.85f);
     g.setColour(play ? col::teal : ink);
     juce::Path tri;
     tri.addTriangle(TX - 7, TY - 11, TX - 7, TY + 11, TX + 12, TY);
@@ -417,51 +432,31 @@ void Panel::drawKnob(juce::Graphics &g, const Knob &k)
         g.setColour(juce::Colours::black.withAlpha(0.6f));
         g.strokePath(track, juce::PathStrokeType(r > 30 ? 3.0f : 2.0f));
     }
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.fillEllipse(c.x - r, c.y - r + r * 0.12f, 2 * r, 2 * r);
-    if (k.style == 0) {                          /* a chrome dome, knurled skirt */
-        juce::ColourGradient sk(juce::Colour(0xff3c464c), c.x, c.y - r, juce::Colour(0xff07090a), c.x, c.y + r, false);
-        g.setGradientFill(sk);
-        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
-        for (int i = 0; i < 40; ++i) {
-            const float t = (float)i / 40.0f * juce::MathConstants<float>::twoPi + a;
-            g.setColour(juce::Colours::white.withAlpha(0.08f + 0.1f * (std::sin(t) > 0.0f)));
-            g.drawLine(c.x + std::sin(t) * r * 0.86f, c.y - std::cos(t) * r * 0.86f, c.x + std::sin(t) * r,
-                       c.y - std::cos(t) * r, 1.0f);
-        }
-        const float d = r * 0.74f;
-        juce::ColourGradient dome(juce::Colour(0xffeef4f6), c.x - d * (0.35f + 0.1f * jit), c.y - d * 0.5f,
-                                  juce::Colour(0xff1c2226), c.x + d * 0.5f, c.y + d, true);
-        dome.addColour(0.35, juce::Colour(0xff7f8b92).withMultipliedBrightness(1.0f + 0.1f * jit));
-        dome.addColour(0.7, juce::Colour(0xff2b3338));
-        g.setGradientFill(dome);
-        g.fillEllipse(c.x - d, c.y - d, 2 * d, 2 * d);
-        g.setColour(juce::Colours::white.withAlpha(0.5f));       /* the lamp's spark */
-        g.fillEllipse(c.x + d * 0.25f, c.y - d * 0.62f, d * 0.28f, d * 0.14f);
-        g.setColour(juce::Colour(0xff0b0e10));
-        g.drawLine(c.x + std::sin(a) * d * 0.25f, c.y - std::cos(a) * d * 0.25f, c.x + std::sin(a) * d * 0.92f,
-                   c.y - std::cos(a) * d * 0.92f, juce::jmax(2.0f, r * 0.07f));
-    } else {                                     /* dark glass, a light inside that points */
-        juce::ColourGradient dome(juce::Colour(0xff56636a), c.x - r * 0.4f, c.y - r * 0.55f, juce::Colours::black,
-                                  c.x + r * 0.4f, c.y + r, true);
-        dome.addColour(0.4, juce::Colour(0xff161c1f));
-        g.setGradientFill(dome);
-        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
-        juce::ColourGradient core(col::teal.withAlpha(0.35f), c.x, c.y, col::teal.withAlpha(0.0f), c.x + r * 0.7f, c.y, true);
-        g.setGradientFill(core);
-        g.fillEllipse(c.x - r * 0.7f, c.y - r * 0.7f, r * 1.4f, r * 1.4f);
-        const P dot(c.x + std::sin(a) * r * 0.66f, c.y - std::cos(a) * r * 0.66f);
-        g.setColour(col::teal.withAlpha(0.35f));
-        g.fillEllipse(dot.x - r * 0.2f, dot.y - r * 0.2f, r * 0.4f, r * 0.4f);
-        g.setColour(col::ink);
-        g.fillEllipse(dot.x - r * 0.09f, dot.y - r * 0.09f, r * 0.18f, r * 0.18f);
-        g.setColour(juce::Colours::white.withAlpha(0.22f));
-        g.fillEllipse(c.x - r * 0.55f, c.y - r * 0.75f, r * 0.7f, r * 0.3f);
+    {
+        const juce::Image &im = knobImage(k.param, r, k.style);
+        const float m = organic::knobMargin(r);
+        g.drawImageTransformed(im, juce::AffineTransform::scale(1.0f / partsMade).translated(c.x - r - m, c.y - r - m));
+    }
+    juce::ignoreUnused(jit);
+    if (k.style == 0) {                          /* a pod: its groove at the value, wet */
+        const float d = r * 0.9f;
+        const juce::Line<float> ln(c.x + std::sin(a) * d * 0.3f, c.y - std::cos(a) * d * 0.3f, c.x + std::sin(a) * d * 0.88f,
+                                   c.y - std::cos(a) * d * 0.88f);
+        g.setColour(juce::Colour(0xff030506).withAlpha(0.9f));
+        g.drawLine(ln, juce::jmax(3.0f, r * 0.1f));
+        g.setColour(col::ink);                   /* a slit of light in the furrow */
+        g.drawLine(ln, juce::jmax(1.2f, r * 0.035f));
+    } else {                                     /* an eye: its pupil looks at the value */
+        const P dot(c.x + std::sin(a) * r * 0.22f, c.y - std::cos(a) * r * 0.22f);
+        g.setColour(col::teal);
+        g.fillEllipse(dot.x - r * 0.12f, dot.y - r * 0.12f, r * 0.24f, r * 0.24f);
+        g.setColour(juce::Colours::white.withAlpha(0.9f));
+        g.fillEllipse(dot.x - r * 0.05f, dot.y - r * 0.05f, r * 0.1f, r * 0.1f);
     }
     /* its name (and on the pod's big knobs, its sweetspot in a pill below) */
     if (k.label != nullptr) {
         if (k.param == gp(G_MASS) || k.param == gp(G_CHAOS))
-            text(g, k.label, R(c.x - 50, c.y - 7, 100, 14), r > 45 ? 13 : 11, col::ink);
+            text(g, k.label, R(c.x - 50, c.y + r * 0.58f - 7, 100, 14), r > 45 ? 13 : 10, col::ink);
         else
             text(g, k.label, R(c.x - 40, c.y + r + 10, 80, 14), 11, col::label);
     } else if (r > 30) {
@@ -520,19 +515,13 @@ void Panel::drawSeq(juce::Graphics &g)
         const float e = juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.8f), r = 34.0f;
         const auto ic = instColour(t);
         const bool muted = (mu >> t) & 1u;
-        juce::ColourGradient gr(ic.withMultipliedBrightness(0.35f + 0.65f * e).withAlpha(muted ? 0.35f : 1.0f), c.x, c.y - r * 0.3f,
-                                juce::Colour(0xff030506), c.x, c.y + r, true);
-        g.setGradientFill(gr);
-        g.fillEllipse(c.x - r, c.y - r, 2 * r, 2 * r);
-        g.setColour(juce::Colours::white.withAlpha(0.25f));
-        g.fillEllipse(c.x - r * 0.55f, c.y - r * 0.8f, r * 1.1f, r * 0.42f);
-        if (e > 0.05f) {
-            g.setColour(ic.withAlpha(0.3f * e));
-            g.fillEllipse(c.x - r - 10, c.y - r - 10, 2 * r + 20, 2 * r + 20);
+        drawPod(g, 100 + t, R(c.x - r, c.y - r, 2 * r, 2 * r), ic, ic, muted ? 0.05f : 0.18f + 0.82f * e);
+        if (t == picked) {
+            g.setColour(col::amber);
+            g.drawEllipse(c.x - r - 3, c.y - r - 3, 2 * r + 6, 2 * r + 6, 2.0f);
         }
-        g.setColour(t == picked ? col::amber : juce::Colours::black);
-        g.drawEllipse(c.x - r, c.y - r, 2 * r, 2 * r, t == picked ? 2.5f : 1.5f);
-        text(g, INST[t].name, R(c.x - 38, c.y - 7, 76, 14), 12, juce::Colours::white.withAlpha(muted ? 0.4f : 0.92f));
+        text(g, INST[t].name, R(c.x - 38, c.y - 5, 76, 14), 12, juce::Colours::black.withAlpha(0.8f));   /* (its shadow) */
+        text(g, INST[t].name, R(c.x - 39, c.y - 7, 76, 14), 12, juce::Colours::white.withAlpha(muted ? 0.4f : 0.95f));
         const R m(c.x - 16, SEQ.getY() + 106, 32, 16);
         g.setColour(muted ? col::red : juce::Colour(0xff12191b));
         g.fillRoundedRectangle(m.reduced(6, 4), 3);
@@ -557,34 +546,22 @@ void Panel::drawSeq(juce::Graphics &g)
                                                   "DROP", "GATE", "HALF", "LO-FI", "THROW", "STUTTER"};
     for (int i = 0; i < 16; ++i) {
         const R r(SEQ.getX() + 46 + (float)i * 62.0f, SEQ.getY() + 139, 54, 34);
-        juce::Path p;
-        p.addRoundedRectangle(r, 17);
-        juce::Colour fill(0xff141a1d);
+        juce::Colour light = col::teal;
+        float lit = 0.06f;
         if (perf) {
-            fill = (held >> i) & 1u ? col::amber : juce::Colour(0xff2a1a0c);
+            light = col::amber;
+            lit = (held >> i) & 1u ? 1.0f : 0.15f;
         } else {
             const int s = page * 16 + i;
             const int st = s < 64 ? (step_acc(&pat.tr[picked], s) ? 2 : step_on(&pat.tr[picked], s) ? 1 : 0) : 0;
-            if (s >= len)
-                fill = juce::Colour(0xff07090a);
-            else if (st == 2)
-                fill = col::teal;
-            else if (st == 1)
-                fill = col::tealDim;
+            lit = s >= len ? 0.0f : st == 2 ? 1.0f : st == 1 ? 0.55f : 0.06f;
+            if (now >= 0 && now == s)
+                light = col::amber, lit = juce::jmax(lit, 0.8f);
         }
-        juce::ColourGradient gr(fill.brighter(0.4f), r.getX(), r.getY(), fill.darker(0.6f), r.getX(), r.getBottom(), false);
-        g.setGradientFill(gr);
-        g.fillPath(p);
-        g.setColour(juce::Colours::black);
-        g.strokePath(p, juce::PathStrokeType(1.5f));
-        g.setColour(juce::Colours::white.withAlpha(0.22f));
-        g.fillRoundedRectangle(r.getX() + 8, r.getY() + 4, r.getWidth() - 16, 6, 3);
+        drawPod(g, 200 + i, r, juce::Colour(0xff5f8f8a), light, lit);
         if (perf)
             text(g, PADS_SHORT[i], r.reduced(3, 0), 9.5f, (held >> i) & 1u ? juce::Colours::black : col::amber);
-        else if (now >= 0 && now == page * 16 + i) {
-            g.setColour(col::amber);
-            g.fillRoundedRectangle(r.getX() + 10, r.getBottom() + 4, r.getWidth() - 20, 3, 1.5f);
-        }
+
         if (!perf && (i & 3) == 0) {           /* the beats: a dot under every fourth */
             g.setColour(col::labelDim);
             g.fillEllipse(r.getCentreX() - 2, r.getBottom() + 10, 4, 4);
@@ -617,6 +594,126 @@ void Panel::drawSeq(juce::Graphics &g)
          col::ink);
     text(g, studio ? "[STUDIO]" : "STUDIO", R(SEQ.getX() + 520, SEQ.getY() + 194, 120, 22), 13, studio ? col::amber : col::ink);
     text(g, "SWTDR34MZ", R(SEQ.getRight() - 260, SEQ.getY() + 194, 180, 22), 13, col::labelDim, juce::Justification::centredRight);
+}
+
+const juce::Image &Panel::knobImage(int param, float r, int style)
+{
+    const long key = (long)param * 8 + style + (long)(r * 10.0f) * 100000;
+    auto it = parts.find(key);
+    if (it == parts.end())
+        it = parts.emplace(key, organic::knob(r, style, (uint32_t)param * 2654435761u + 77u, partsMade)).first;
+    return it->second;
+}
+
+const juce::Image &Panel::podImage(int key, float w, float h, juce::Colour tint)
+{
+    const long k = -1 - (long)key;
+    auto it = parts.find(k);
+    if (it == parts.end())
+        it = parts.emplace(k, organic::pod(w, h, (uint32_t)key * 40503u + 9u, partsMade, tint)).first;
+    return it->second;
+}
+
+/* a membrane over a light: the light (lit 0..1) shows through its middle */
+void Panel::drawPod(juce::Graphics &g, int key, R r, juce::Colour tint, juce::Colour light, float lit)
+{
+    if (lit > 0.01f) {
+        juce::ColourGradient gl(light.withAlpha(juce::jlimit(0.0f, 1.0f, lit)), r.getCentreX(), r.getCentreY(),
+                                light.withAlpha(0.0f), r.getCentreX() + r.getHeight() * 0.62f, r.getCentreY(), true);
+        g.setGradientFill(gl);
+        g.fillRoundedRectangle(r, r.getHeight() * 0.5f);
+    }
+    const juce::Image &im = podImage(key, r.getWidth(), r.getHeight(), tint);
+    g.drawImageTransformed(im, juce::AffineTransform::scale(1.0f / partsMade).translated(r.getX() - 6.0f, r.getY() - 6.0f));
+}
+
+void Panel::drawGlow(juce::Graphics &g)
+{
+    /* the veins */
+    const float e = juce::jlimit(0.0f, 1.0f, energySm);
+    for (size_t i = 0; i < look->veins.size(); ++i) {
+        g.setColour((i == 2 ? col::amber : col::teal).withAlpha(0.35f + 0.5f * e));
+        g.strokePath(look->veins[i], juce::PathStrokeType(3.0f));
+    }
+    /* the knobs' rings of light, the eyes' pupils */
+    for (const auto &k : knobs()) {
+        const float v01 = proc.param(k.param)->getValue(), a0 = -2.36f, a = a0 + 4.72f * v01;
+        const bool hot = k.param >= gp(G_ERODE) && k.param <= gp(G_RIPPLE);
+        juce::Path arc;
+        arc.addCentredArc(k.cx, k.cy, k.r + 7, k.r + 7, 0.0f, a0, a, true);
+        g.setColour((hot ? col::amber : col::teal).withAlpha(0.9f));
+        g.strokePath(arc, juce::PathStrokeType(k.r > 30 ? 5.0f : 3.5f));
+        if (k.style == 0) {
+            const float d = k.r * 0.9f;
+            g.setColour(col::teal);
+            g.drawLine(k.cx + std::sin(a) * d * 0.3f, k.cy - std::cos(a) * d * 0.3f, k.cx + std::sin(a) * d * 0.88f,
+                       k.cy - std::cos(a) * d * 0.88f, k.r * 0.12f);
+        }
+        if (k.style == 1) {
+            const P dot(k.cx + std::sin(a) * k.r * 0.22f, k.cy - std::cos(a) * k.r * 0.22f);
+            g.setColour(col::teal);
+            g.fillEllipse(dot.x - k.r * 0.2f, dot.y - k.r * 0.2f, k.r * 0.4f, k.r * 0.4f);
+        }
+    }
+    /* the pads, the steps, the transport: their lights */
+    const int picked = proc.picked.load(), page = proc.stepPage.load(), slot = proc.getCurrentProgram();
+    const uint32_t mu = proc.mutes.load(), held = proc.padsHeld.load();
+    for (int t = 0; t < NINST; ++t) {
+        const float lit = ((mu >> t) & 1u) ? 0.0f : juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.8f);
+        if (lit > 0.02f) {
+            g.setColour(instColour(t).withAlpha(lit));
+            g.fillEllipse(SEQ.getX() + 80 + (float)t * 118 - 30, SEQ.getY() + 36, 60, 60);
+        }
+    }
+    const bool perf = proc.perform.load();
+    const pattern_t pat = proc.slotCopy(slot);
+    const int len = pat.tr[picked].len, now = proc.trackStep[picked].load();
+    for (int i = 0; i < 16; ++i) {
+        const R r(SEQ.getX() + 46 + (float)i * 62.0f, SEQ.getY() + 139, 54, 34);
+        const int s = page * 16 + i;
+        float lit = 0.0f;
+        juce::Colour c = col::teal;
+        if (perf)
+            lit = (held >> i) & 1u ? 1.0f : 0.0f, c = col::amber;
+        else if (s < len) {
+            lit = step_acc(&pat.tr[picked], s) ? 0.9f : step_on(&pat.tr[picked], s) ? 0.45f : 0.0f;
+            if (now == s)
+                lit = 1.0f, c = col::amber;
+        }
+        if (lit > 0.0f) {
+            g.setColour(c.withAlpha(lit));
+            g.fillRoundedRectangle(r.reduced(6, 6), 10);
+        }
+    }
+    if (proc.playing.load()) {
+        g.setColour(col::teal);
+        g.fillEllipse(TX - 20, TY - 20, 40, 40);
+    }
+    if (perf) {
+        g.setColour(col::amber);
+        g.fillEllipse(TX - 10, TY + 36, 20, 20);
+    }
+    /* the hologram's masses, the pod's meter */
+    for (int t = 0; t < NINST; ++t) {
+        const float a = (float)t / NINST * juce::MathConstants<float>::twoPi - juce::MathConstants<float>::halfPi;
+        const float rr = 108.0f + 10.0f * std::sin((float)t * 2.3f), en = juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.6f);
+        const P n(LX + rr * std::cos(a) + proc.disp[t][0].load() * 0.9f, LY + 4 + rr * 0.78f * std::sin(a) + proc.disp[t][1].load() * 0.7f);
+        g.setColour(instColour(t).interpolatedWith(col::ink, 0.4f).withAlpha(0.4f + 0.6f * en));
+        g.fillEllipse(n.x - 8 - 8 * en, n.y - 8 - 8 * en, 16 + 16 * en, 16 + 16 * en);
+    }
+    float pk = 0.0f;
+    for (int i = 0; i < NINST; ++i)
+        pk = juce::jmax(pk, proc.env[i].load());
+    const int lit = juce::roundToInt(juce::jlimit(0.0f, 1.0f, pk * 1.2f) * 22.0f);
+    for (int i = 0; i < lit; ++i) {
+        g.setColour(i > 18 ? col::red : i > 14 ? col::amber : col::teal);
+        g.fillRoundedRectangle(POD.getX() + 70 + (float)i * 24, POD.getBottom() - 34, 16, 12, 3);
+    }
+    if (!studio) {                               /* the tab chosen */
+        const float tw = (POD.getWidth() - 80) / NTABS;
+        g.setColour(col::teal.withAlpha(0.22f));
+        g.fillRoundedRectangle(POD.getX() + 44 + tw * (float)tab, POD.getY() + 31, tw - 8, 32, 16);
+    }
 }
 
 /* --------------------------------------------------------------- mouse --- */

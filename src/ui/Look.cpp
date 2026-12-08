@@ -2,12 +2,27 @@
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 #include "Look.h"
 #include "BinaryData.h"
+#include "Organic.h"
 #include <cmath>
 #include <random>
 
 namespace cui
 {
 using P = juce::Point<float>;
+
+/* the masks the same drawing makes (ui/Organic.h): what is body, raised, sunk, a control's place */
+enum { M_NONE, M_BODY, M_RAISED, M_RECESS, M_KEEP };
+static thread_local int gMask = M_NONE, gRaised = 0;
+static bool maskFill(juce::Graphics &g, const juce::Path &p, bool recess = false)
+{
+    if (gMask == M_NONE)
+        return false;
+    if (gMask == M_BODY || (gMask == M_RAISED && gRaised > 0) || (gMask == M_RECESS && recess)) {
+        g.setColour(juce::Colours::white);
+        g.fillPath(p);
+    }
+    return true;
+}
 
 Look::Look()
 {
@@ -77,6 +92,8 @@ juce::Font Look::font(float size, bool b) const
 /* ------------------------------------------------------------- materials --- */
 void Look::smokedChrome(juce::Graphics &g, const juce::Path &p, juce::Rectangle<float> b, float bright)
 {
+    if (maskFill(g, p))
+        return;
     auto c = [bright](juce::uint32 v) { return juce::Colour(v).withMultipliedBrightness(bright); };
     juce::ColourGradient gr(c(0xff6d787e), b.getX(), b.getY(), c(0xff0a0d0f), b.getX(), b.getBottom(), false);
     gr.addColour(0.12, c(0xff222a2e));
@@ -107,6 +124,7 @@ void Look::smokedChrome(juce::Graphics &g, const juce::Path &p, juce::Rectangle<
 void Look::ribs(juce::Graphics &g, const juce::Path &along, float width, float spacing, float t0, float t1)
 {
     const float len = along.getLength();
+    ++gRaised;
     for (float d = t0 * len; d <= t1 * len; d += spacing) {
         const P a = along.getPointAlongPath(d), b = along.getPointAlongPath(juce::jmin(d + 1.0f, len));
         const float ang = std::atan2(b.y - a.y, b.x - a.x);
@@ -117,11 +135,14 @@ void Look::ribs(juce::Graphics &g, const juce::Path &along, float width, float s
         juce::ColourGradient gr(juce::Colour(0xff9aa6ad), bb.getX(), bb.getY(), juce::Colour(0xff0d1113), bb.getX(),
                                 bb.getBottom(), false);
         gr.addColour(0.45, juce::Colour(0xff3c474d));
+        if (maskFill(g, r))
+            continue;
         g.setGradientFill(gr);
         g.fillPath(r);
         g.setColour(juce::Colours::black.withAlpha(0.7f));
         g.strokePath(r, juce::PathStrokeType(1.0f));
     }
+    --gRaised;
 }
 
 /* a cable: a dark sinew with ringed segments and a sheen along its top */
@@ -130,6 +151,13 @@ void Look::cable(juce::Graphics &g, P a, P c1, P c2, P b, float thick, juce::Col
     juce::Path p;
     p.startNewSubPath(a);
     p.cubicTo(c1, c2, b);
+    if (gMask != M_NONE) {
+        if (gMask == M_BODY) {
+            g.setColour(juce::Colours::white);
+            g.strokePath(p, juce::PathStrokeType(thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        return;
+    }
     g.setColour(juce::Colours::black.withAlpha(0.55f));
     g.strokePath(p, juce::PathStrokeType(thick + 6.0f), juce::AffineTransform::translation(0, 6));
     g.setColour(juce::Colour(0xff0c1012));
@@ -151,6 +179,7 @@ void Look::cable(juce::Graphics &g, P a, P c1, P c2, P b, float thick, juce::Col
 /* a knuckle: where two modules grow together, rings of bone */
 void Look::knuckle(juce::Graphics &g, P c, float rx, float ry, float angle)
 {
+    const juce::ScopedValueSetter<int> r(gRaised, gRaised + 1);
     for (int k = 3; k >= 0; --k) {
         const float f = 1.0f - 0.18f * (float)k;
         juce::Path e;
@@ -162,6 +191,12 @@ void Look::knuckle(juce::Graphics &g, P c, float rx, float ry, float angle)
 
 void Look::socket(juce::Graphics &g, P c, float r)
 {
+    {
+        juce::Path s;
+        s.addEllipse(c.x - r, c.y - r, r * 2, r * 2);
+        if (maskFill(g, s, true))
+            return;
+    }
     juce::ColourGradient gr(juce::Colours::black, c.x, c.y - r, juce::Colour(0xff4a555b), c.x, c.y + r, false);
     g.setGradientFill(gr);
     g.fillEllipse(c.x - r, c.y - r, r * 2, r * 2);
@@ -171,6 +206,8 @@ void Look::socket(juce::Graphics &g, P c, float r)
 
 void Look::well(juce::Graphics &g, const juce::Path &p)
 {
+    if (maskFill(g, p, true))
+        return;
     const auto b = p.getBounds();
     g.setColour(juce::Colours::black);
     g.fillPath(p);
@@ -190,9 +227,17 @@ juce::Image Look::renderBackground(float sc) const
     using namespace geo;
     const int w = juce::roundToInt(1440.0f * sc), h = juce::roundToInt(900.0f * sc);
     juce::Image img(juce::Image::RGB, w, h, true);
-    {
-        juce::Graphics g(img);
-        g.addTransform(juce::AffineTransform::scale(sc));
+    auto drawAll = [&](juce::Graphics &g) {
+        if (gMask == M_KEEP) {               /* the controls' places: no slime, no deep skin there */
+            g.setColour(juce::Colours::white);
+            g.fillEllipse(LX - LCD_R - 6, LY - LCD_R - 6, (LCD_R + 6) * 2, (LCD_R + 6) * 2);
+            for (auto [x, y, r] : {std::tuple<float, float, float>{MX, MY, MR + 8}, {CX, CY, CR + 8}, {TX, TY, TR - 10}})
+                g.fillEllipse(x - r, y - r, r * 2, r * 2);
+            g.fillRoundedRectangle(POD.getX() + 30, POD.getY() + 18, POD.getWidth() - 60, POD.getHeight() - 30, 30);
+            g.fillRoundedRectangle(SEQ.getX() + 20, SEQ.getY() + 18, SEQ.getWidth() - 40, SEQ.getHeight() - 36, 30);
+            return;
+        }
+        if (gMask == M_NONE) {
         /* the hull behind: a dark ribbed wall, a teal haze from the lens */
         g.fillAll(juce::Colour(0xff030607));
         for (int i = 0; i < 48; ++i) {
@@ -207,6 +252,7 @@ juce::Image Look::renderBackground(float sc) const
         juce::ColourGradient haze(juce::Colour(0x5520d0c0), LX, LY, juce::Colours::transparentBlack, LX + 700, LY, true);
         g.setGradientFill(haze);
         g.fillRect(0.0f, 0.0f, 1440.0f, 900.0f);
+        }
 
         /* cables and sinews, behind the modules */
         cable(g, {LX - 150, LY + 190}, {LX - 230, 560}, {90, 600}, {140, 660}, 22.0f, col::teal);
@@ -232,6 +278,7 @@ juce::Image Look::renderBackground(float sc) const
         socket(g, {TX, TY}, TR - 16);
 
         /* the lens: a vertebral ring of teeth, the body, the bezel, the glass well */
+        ++gRaised;
         for (int i = 0; i < 36; ++i) {
             const float a = (float)i / 36.0f * juce::MathConstants<float>::twoPi;
             if (std::cos(a - 2.4f) > 0.86f)
@@ -241,17 +288,21 @@ juce::Image Look::renderBackground(float sc) const
             tooth.applyTransform(juce::AffineTransform::rotation(a + juce::MathConstants<float>::halfPi).translated(LX, LY));
             smokedChrome(g, tooth, tooth.getBounds(), 0.75f);
         }
+        --gRaised;
         smokedChrome(g, lensBody, lensBody.getBounds(), 1.1f);
         {
             juce::Path bez;
             bez.addEllipse(LX - LR + 22, LY - LR + 22, (LR - 22) * 2, (LR - 22) * 2);
+            ++gRaised;
             smokedChrome(g, bez, bez.getBounds().reduced(-30), 0.8f);
+            --gRaised;
             juce::Path lcd;
             lcd.addEllipse(LX - LCD_R, LY - LCD_R, LCD_R * 2, LCD_R * 2);
             well(g, lcd);
         }
         /* the macro dials' sockets, ribbed collars */
         for (auto [x, y, r] : {std::tuple<float, float, float>{MX, MY, MR}, {CX, CY, CR}}) {
+            ++gRaised;
             for (int i = 0; i < 28; ++i) {
                 const float a = (float)i / 28.0f * juce::MathConstants<float>::twoPi;
                 juce::Path t;
@@ -262,6 +313,7 @@ juce::Image Look::renderBackground(float sc) const
             juce::Path c;
             c.addEllipse(x - r - 6, y - r - 6, (r + 6) * 2, (r + 6) * 2);
             smokedChrome(g, c, c.getBounds(), 0.9f);
+            --gRaised;
             socket(g, {x, y}, r + 2);
         }
 
@@ -276,12 +328,15 @@ juce::Image Look::renderBackground(float sc) const
             well(g, tabs);
             juce::Path inner;   /* the knobs' field: a darker inset */
             inner.addRoundedRectangle(POD.getX() + 36, POD.getY() + 86, POD.getWidth() - 150, POD.getHeight() - 130, 30);
+            if (gMask == M_RECESS) { g.setColour(juce::Colours::white.withAlpha(0.5f)); g.fillPath(inner); }
+            if (gMask == M_NONE) {
             juce::ColourGradient ig(juce::Colour(0xff05080a), 0, POD.getY() + 86, juce::Colour(0xff1b2226), 0,
                                     POD.getBottom() - 44, false);
             g.setGradientFill(ig);
             g.fillPath(inner);
             g.setColour(juce::Colours::white.withAlpha(0.16f));
             g.strokePath(inner, juce::PathStrokeType(1.0f), juce::AffineTransform::translation(0, 1.5f));
+            }
         }
         for (int i = 0; i < 3; ++i)              /* the side column's sockets */
             socket(g, {POD.getRight() - 58, POD.getY() + 150 + (float)i * 100}, 30);
@@ -296,33 +351,61 @@ juce::Image Look::renderBackground(float sc) const
             well(g, pw);
             juce::Path rail;
             rail.addRoundedRectangle(SEQ.getX() + 30, SEQ.getY() + 128, SEQ.getWidth() - 60, 56, 28);
+            if (gMask == M_RECESS) { g.setColour(juce::Colours::white); g.fillPath(rail); }
+            if (gMask == M_NONE) {
             juce::ColourGradient rg(juce::Colours::black, 0, SEQ.getY() + 128, juce::Colour(0xff222b30), 0,
                                     SEQ.getY() + 184, false);
             g.setGradientFill(rg);
             g.fillPath(rail);
+            }
         }
         knuckle(g, {SEQ.getX() + 4, SEQ.getY() + 112}, 18, 40, 0.0f);
         knuckle(g, {SEQ.getRight() - 4, SEQ.getY() + 112}, 18, 40, 0.0f);
 
         /* the veins' channels (dark grooves; the light in them moves) */
         for (const auto &v : veins) {
+            if (gMask == M_RECESS) {
+                g.setColour(juce::Colours::white);
+                g.strokePath(v, juce::PathStrokeType(4.0f));
+                continue;
+            }
+            if (gMask != M_NONE)
+                continue;
             g.setColour(juce::Colours::black.withAlpha(0.85f));
             g.strokePath(v, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             g.setColour(col::tealDim.withAlpha(0.35f));
             g.strokePath(v, juce::PathStrokeType(1.6f));
         }
+    };
+    {
+        juce::Graphics g(img);
+        g.addTransform(juce::AffineTransform::scale(sc));
+        gMask = M_NONE;
+        drawAll(g);
     }
+    organic::Masks m;
+    for (auto [im, mode] : {std::pair<juce::Image *, int>{&m.body, M_BODY}, {&m.raised, M_RAISED}, {&m.recess, M_RECESS},
+                            {&m.keep, M_KEEP}}) {
+        *im = juce::Image(juce::Image::SingleChannel, w, h, true);
+        juce::Graphics g(*im);
+        g.addTransform(juce::AffineTransform::scale(sc));
+        gMask = mode;
+        drawAll(g);
+    }
+    gMask = M_NONE;
+    m.slimeAt = {{722, 175}, {TX + 70, TY + 85}, {LX - 60, LY + LR - 6}, {LX + 70, LY + LR - 14}, {LX + 190, LY + 165},
+                 {POD.getX() + 160, POD.getBottom() - 2}, {POD.getRight() - 120, POD.getBottom() - 4},
+                 {POD.getX() - 4, POD.getY() + 300}, {SEQ.getX() + 30, SEQ.getBottom() - 30},
+                 {SEQ.getX() + 480, SEQ.getBottom() - 2}, {SEQ.getRight() - 300, SEQ.getBottom() - 2},
+                 {SEQ.getRight() - 4, SEQ.getY() + 140}, {MX + 40, MY + 60}, {CX - 30, CY + 46}, {LX - 230, LY + 60}};
+    m.strands = {{{LX + 150, LY + 205}, {POD.getX() + 40, POD.getBottom() - 60}}, {{LX - 120, LY + 225}, {SEQ.getX() + 150, SEQ.getY() + 4}},
+                 {{POD.getX() + 260, POD.getBottom() - 4}, {POD.getX() + 330, SEQ.getY() + 2}},
+                 {{POD.getRight() - 60, POD.getBottom() - 8}, {POD.getRight() - 20, SEQ.getY() + 3}},
+                 {{TX + 50, TY + 70}, {LX - 200, LY - 130}}, {{MX + 50, MY + 30}, {POD.getX() - 6, MY + 20}}};
+    organic::shade(img, m, sc, 0xC011A95Eu);
     {   /* the grain, the dust in the grooves, the fine scratches: from a seed */
         std::mt19937 rng(0x5EED1234u);
         std::uniform_real_distribution<float> U(0.0f, 1.0f);
-        juce::Image::BitmapData bd(img, juce::Image::BitmapData::readWrite);
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                auto *px = bd.getPixelPointer(x, y);
-                const int n = (int)((U(rng) - 0.5f) * 7.0f);
-                for (int c = 0; c < 3; ++c)
-                    px[c] = (juce::uint8)juce::jlimit(0, 255, (int)px[c] + n);
-            }
         juce::Graphics g(img);
         g.addTransform(juce::AffineTransform::scale(sc));
         for (int i = 0; i < 900; ++i) {          /* dust: only on the chrome, off the controls (the grooves) */

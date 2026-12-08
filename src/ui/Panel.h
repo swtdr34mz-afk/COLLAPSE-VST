@@ -9,6 +9,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SwtdHelp.h"
 #include "Look.h"
+#include <map>
 
 class CollapseProcessor;
 
@@ -73,6 +74,11 @@ private:
     void drawPod(juce::Graphics &g);
     void drawSeq(juce::Graphics &g);
     void drawTransport(juce::Graphics &g);
+    void drawGlow(juce::Graphics &g);            /* what shines: into a small layer, blurred, laid over */
+    /* the organic parts, made once per density (ui/Organic.h) */
+    const juce::Image &knobImage(int param, float r, int style);
+    const juce::Image &podImage(int key, float w, float h, juce::Colour tint);
+    void drawPod(juce::Graphics &g, int key, juce::Rectangle<float> r, juce::Colour tint, juce::Colour light, float lit);
     void text(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, float size, juce::Colour c,
               juce::Justification j = juce::Justification::centred, bool bold = true);
 
@@ -80,6 +86,9 @@ private:
     juce::SharedResourcePointer<Look> look;
     juce::Image bg;
     float bgMade = 0.0f;
+    std::map<long, juce::Image> parts;
+    float partsMade = 0.0f;
+    juce::uint32 resizedAt = 0;
     int zoom = -1;
     float zoomT = 0.0f;                          /* 0 .. 1: the zoom's glide */
     int tab = T_SOUND;
