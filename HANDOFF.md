@@ -35,3 +35,5 @@
 
 ## Wichtig
 - **Noch nichts releasen** (Tom, 8.12.2026): PR #1 bleibt Entwurf mit Label `hold`.
+
+- 8.12.: Builds nur Windows (Mac bis 1.1.2027 gestrichen, Linux aus) in build.yml. PR #1: Labels hold+beta, mac entfernt. Beta-Post braucht noch: Homepage tools/beta.py ohne Mac-Pflicht + COLLAPSE-VST in der Liste, und das Repo öffentlich (oder eigenes Secret DISCORD_WEBHOOK_BETA).
