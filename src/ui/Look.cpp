@@ -53,6 +53,81 @@ juce::Path Look::organify(const juce::Path &src, float amp, uint32_t seed)
     return out;
 }
 
+/* ---------------------------------------------------- nature's geometry --- */
+static constexpr float PHI = 1.6180339887f, GOLDEN_ANGLE = 2.3999632297f;   /* (137.5 degrees) */
+static constexpr float GOLDEN_B = 0.30634896f;                               /* a golden spiral's growth a radian */
+
+/* a shell grown as a nautilus grows: its radius rising along a logarithmic curve, a step where the new whorl meets
+ * the old (rot: where that step is) */
+static juce::Path nautilus(P c, float R, float rot, float k, float squash)
+{
+    juce::Path p;
+    const float e2 = std::exp(k * juce::MathConstants<float>::twoPi) - 1.0f;
+    for (int i = 0; i <= 240; ++i) {
+        const float th = (float)i / 240.0f * juce::MathConstants<float>::twoPi;
+        const float f = (std::exp(k * th) - 1.0f) / e2, r = R * (0.88f + 0.22f * f);
+        const P q(c.x + r * std::cos(th + rot), c.y + r * squash * std::sin(th + rot));
+        if (i == 0)
+            p.startNewSubPath(q);
+        else
+            p.lineTo(q);
+    }
+    p.closeSubPath();
+    return p;
+}
+/* an egg (the aperture's shape), its blunt end at rot */
+static juce::Path egg(P c, float a, float b, float k, float rot)
+{
+    juce::Path p;
+    for (int i = 0; i <= 200; ++i) {
+        const float th = (float)i / 200.0f * juce::MathConstants<float>::twoPi;
+        const float x = a * std::cos(th), y = b * std::sin(th) * (1.0f + k * std::cos(th));
+        const P q(c.x + x * std::cos(rot) - y * std::sin(rot), c.y + x * std::sin(rot) + y * std::cos(rot));
+        if (i == 0)
+            p.startNewSubPath(q);
+        else
+            p.lineTo(q);
+    }
+    p.closeSubPath();
+    return p;
+}
+/* a golden spiral (the ammonite's chambers), from r0 out over the turns */
+static juce::Path goldenSpiral(P c, float r0, float turns, float rot)
+{
+    juce::Path p;
+    const int n = (int)(turns * 120.0f);
+    for (int i = 0; i <= n; ++i) {
+        const float th = (float)i / 120.0f * juce::MathConstants<float>::twoPi, r = r0 * std::exp(GOLDEN_B * th * 0.5f);
+        const P q(c.x + r * std::cos(th + rot), c.y + r * std::sin(th + rot));
+        if (i == 0)
+            p.startNewSubPath(q);
+        else
+            p.lineTo(q);
+    }
+    return p;
+}
+/* a tree's growth: a vein forks, each child shorter by the golden ratio, turned by a little more than it was */
+static void branch(std::vector<std::pair<juce::Path, float>> &out, P a, float ang, float len, float wd, int depth, uint32_t &s)
+{
+    auto rnd = [&s] { s = s * 1664525u + 1013904223u; return (float)(s >> 8) / 16777216.0f; };
+    juce::Path p;
+    p.startNewSubPath(a);
+    P q = a;
+    const int seg = 6;
+    for (int k = 1; k <= seg; ++k) {             /* (a vein wanders) */
+        ang += (rnd() - 0.5f) * 0.35f;
+        q = q + P(std::cos(ang), std::sin(ang)) * (len / seg);
+        p.lineTo(q);
+    }
+    out.push_back({p, wd});
+    if (depth <= 0)
+        return;
+    const float spread = 0.38f + 0.25f * rnd();
+    branch(out, q, ang - spread, len / PHI * (0.9f + 0.2f * rnd()), wd * 0.68f, depth - 1, s);
+    if (rnd() < 0.8f)
+        branch(out, q, ang + spread * (0.8f + 0.4f * rnd()), len / PHI * (0.8f + 0.2f * rnd()), wd * 0.6f, depth - 1, s);
+}
+
 Look::Look()
 {
     bold = juce::Typeface::createSystemTypefaceFor(BinaryData::FiraSansBold_ttf, BinaryData::FiraSansBold_ttfSize);
@@ -60,15 +135,18 @@ Look::Look()
 
     using namespace geo;
     {
-        juce::Path e;
-        e.addEllipse(LX - LR, LY - LR, LR * 2, LR * 2);
-        lensBody = organify(e, 13.0f, 3u);
-        juce::Path l;
-        l.addEllipse(LX - LCD_R - 8, LY - LCD_R + 2, LCD_R * 2 + 14, LCD_R * 2 - 10);
-        lcdPath = organify(l, 16.0f, 17u);
-        juce::Path c;
-        c.addEllipse(TX - TR, TY - TR, TR * 2, TR * 2);
-        clusterPath = organify(c, 7.0f, 5u);
+        /* the lens: a nautilus's shell; its glass the aperture, an egg, a lip of metal grown over its rim */
+        lensBody = organify(nautilus({LX + 6, LY + 4}, LR + 4, 2.2f, 0.34f, 0.93f), 6.0f, 3u);
+        lcdPath = organify(egg({LX + 4, LY - 2}, LCD_R + 16, LCD_R - 6, 0.13f, -0.42f), 8.0f, 17u);
+        dispPath = organify(egg({LX + 8, LY - 6}, LCD_R - 2, LCD_R - 24, 0.16f, -0.36f), 11.0f, 19u);
+        clusterPath = organify(nautilus({TX, TY}, TR + 4, 0.9f, 0.4f, 0.95f), 4.0f, 5u);
+        /* the veins: trees of light growing out of the glass into the metal and on */
+        uint32_t s = 0x5EEDu;
+        for (int n = 0; n < 9; ++n) {
+            const float th = (float)n * GOLDEN_ANGLE;   /* (round the rim at the golden angle: never evenly) */
+            const P from(LX + (LCD_R + 8) * std::cos(th), LY + (LCD_R - 4) * std::sin(th));
+            branch(veinTree, from, th, 46.0f + 20.0f * (float)(n % 3), 4.2f, 4, s);
+        }
         juce::Path t;
         t.addRoundedRectangle(POD.getX() + 40, POD.getY() + 24, POD.getWidth() - 80, 46, 23);
         tabPath = organify(t, 4.0f, 29u);
@@ -119,9 +197,6 @@ Look::Look()
         v.startNewSubPath(LX + 10, LY - LR + 32);
         v.cubicTo(LX + 230, LY - LR - 30, 640, 98, 752, 150);
         veins.push_back(v);
-        juce::Path r;
-        r.addCentredArc(LX, LY, LR - 9, LR - 9, 0.0f, 2.2f, 4.0f, true);
-        veins.push_back(r);
         juce::Path s;
         s.startNewSubPath(SEQ.getX() + 120, SEQ.getBottom() - 12);
         s.lineTo(SEQ.getRight() - 90, SEQ.getBottom() - 12);
@@ -304,7 +379,7 @@ juce::Image Look::renderBackground(float sc) const
     auto drawAll = [&](juce::Graphics &g) {
         if (gMask == M_KEEP) {               /* the controls' places: no slime, no deep skin there */
             g.setColour(juce::Colours::white);
-            g.fillEllipse(LX - LCD_R - 6, LY - LCD_R - 6, (LCD_R + 6) * 2, (LCD_R + 6) * 2);
+            g.fillPath(dispPath);
             for (auto [x, y, r] : {std::tuple<float, float, float>{MX, MY, MR + 8}, {CX, CY, CR + 8}, {TX, TY, TR - 10}})
                 g.fillEllipse(x - r, y - r, r * 2, r * 2);
             g.fillRoundedRectangle(POD.getX() + 30, POD.getY() + 18, POD.getWidth() - 60, POD.getHeight() - 30, 30);
@@ -353,37 +428,64 @@ juce::Image Look::renderBackground(float sc) const
 
         /* the lens: a vertebral ring of teeth, the body, the bezel, the glass well */
         ++gRaised;
-        for (int i = 0; i < 36; ++i) {
-            const float a = (float)i / 36.0f * juce::MathConstants<float>::twoPi;
+        for (int n = 1; n <= 34; ++n) {          /* thorns: at the golden angle round the shell, each its own size */
+            const float a = (float)n * GOLDEN_ANGLE, f = (float)n * (PHI - 1.0f) - std::floor((float)n * (PHI - 1.0f));
             if (std::cos(a - 2.4f) > 0.86f)
                 continue;                        /* (where the arm grows out) */
-            juce::Path tooth;
-            tooth.addRoundedRectangle(-9.0f, -LR - 14.0f, 18.0f, 30.0f, 8.0f);
-            tooth.applyTransform(juce::AffineTransform::rotation(a + juce::MathConstants<float>::halfPi).translated(LX, LY));
-            smokedChrome(g, tooth, tooth.getBounds(), 0.75f);
+            const float len = 12.0f + 22.0f * f, wid = 7.0f + 8.0f * f, curl = 0.25f + 0.3f * f;
+            juce::Path t;
+            t.startNewSubPath(-wid, 0.0f);
+            t.quadraticTo(-wid * 0.3f, -len * 0.6f, wid * curl * 2.0f, -len);
+            t.quadraticTo(wid * 0.4f, -len * 0.45f, wid, 0.0f);
+            t.closeSubPath();
+            const float thr = std::fmod(a - 2.2f + 40.0f * juce::MathConstants<float>::twoPi, juce::MathConstants<float>::twoPi);
+            const float fr = (std::exp(0.34f * thr) - 1.0f) / (std::exp(0.34f * juce::MathConstants<float>::twoPi) - 1.0f);
+            const float rr = (LR + 4.0f) * (0.88f + 0.22f * fr) - 6.0f;   /* (on the shell's own edge) */
+            t.applyTransform(juce::AffineTransform::rotation(a + juce::MathConstants<float>::halfPi).translated(LX + rr * std::cos(a), LY + rr * std::sin(a)));
+            smokedChrome(g, t, t.getBounds(), 0.7f + 0.2f * f);
         }
         --gRaised;
         smokedChrome(g, lensBody, lensBody.getBounds(), 1.1f);
-        {
-            juce::Path bez;
-            bez.addEllipse(LX - LR + 22, LY - LR + 22, (LR - 22) * 2, (LR - 22) * 2);
+        {   /* the shell's chambers: golden spirals from its umbo, raised */
             ++gRaised;
-            smokedChrome(g, bez, bez.getBounds().reduced(-30), 0.8f);
-            --gRaised;
+            for (int k = 0; k < 3; ++k) {
+                juce::Path sp = goldenSpiral({LX - 150, LY + 120}, 6.0f + 4.0f * (float)k, 2.6f, 0.8f + 2.1f * (float)k);
+                juce::Path st;
+                juce::PathStrokeType(5.0f - (float)k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath(st, sp);
+                juce::Path clipped;
+                {
+                    juce::Graphics::ScopedSaveState ss(g);
+                    g.reduceClipRegion(lensBody);
+                    smokedChrome(g, st, st.getBounds(), 0.75f);
+                }
+            }
+            /* the lip: metal grown over the glass's rim (between its well and the living glass) */
+            juce::Path lip(lcdPath);
+            lip.addPath(dispPath);
+            lip.setUsingNonZeroWinding(false);
             well(g, lcdPath);
+            smokedChrome(g, lip, lcdPath.getBounds(), 0.9f);
+            --gRaised;
+            well(g, dispPath);
         }
         /* the macro dials' sockets, ribbed collars */
         for (auto [x, y, r] : {std::tuple<float, float, float>{MX, MY, MR}, {CX, CY, CR}}) {
             ++gRaised;
-            for (int i = 0; i < 28; ++i) {
-                const float a = (float)i / 28.0f * juce::MathConstants<float>::twoPi;
-                juce::Path t;
-                t.addRoundedRectangle(-4.0f, -r - 17.0f, 8.0f, 14.0f, 3.5f);
-                t.applyTransform(juce::AffineTransform::rotation(a).translated(x, y));
-                smokedChrome(g, t, t.getBounds(), 0.7f);
+            /* seeds as a sunflower sets them: the n-th at the golden angle, sqrt(n) out, growing as they go */
+            const int N = r > 50 ? 64 : 40;
+            for (int n = N; n >= 1; --n) {
+                const float a = (float)n * GOLDEN_ANGLE, d = r + 7.0f + 3.0f * std::sqrt((float)n);
+                const float sz = 1.6f + 0.42f * std::sqrt((float)n);
+                if (d < r + 4.0f)
+                    continue;
+                juce::Path sd;
+                sd.addEllipse(-sz * 0.8f, -sz, sz * 1.6f, sz * 2.0f);
+                sd.applyTransform(juce::AffineTransform::rotation(a + juce::MathConstants<float>::halfPi).translated(x + d * std::cos(a), y + d * std::sin(a)));
+                smokedChrome(g, sd, sd.getBounds(), 0.6f + 0.4f * (float)n / (float)N);
             }
             juce::Path c;
             c.addEllipse(x - r - 6, y - r - 6, (r + 6) * 2, (r + 6) * 2);
+            c = organify(c, 3.5f, (uint32_t)(x * 7.0f));
             smokedChrome(g, c, c.getBounds(), 0.9f);
             --gRaised;
             socket(g, {x, y}, r + 2);
@@ -430,6 +532,19 @@ juce::Image Look::renderBackground(float sc) const
         knuckle(g, {SEQ.getRight() - 4, SEQ.getY() + 112}, 18, 40, 0.0f);
 
         /* the veins' channels (dark grooves; the light in them moves) */
+        for (const auto &[v, wd] : veinTree) {   /* the light veins: grooves, glowing faintly even at rest */
+            if (gMask == M_RECESS) {
+                g.setColour(juce::Colours::white);
+                g.strokePath(v, juce::PathStrokeType(wd + 1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                continue;
+            }
+            if (gMask != M_NONE)
+                continue;
+            g.setColour(juce::Colours::black.withAlpha(0.9f));
+            g.strokePath(v, juce::PathStrokeType(wd + 1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(col::tealDim.withAlpha(0.8f));
+            g.strokePath(v, juce::PathStrokeType(wd * 0.45f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
         for (const auto &v : veins) {
             if (gMask == M_RECESS) {
                 g.setColour(juce::Colours::white);
@@ -451,6 +566,15 @@ juce::Image Look::renderBackground(float sc) const
         drawAll(g);
     }
     organic::Masks m;
+    {   /* the light from inside: the glass, the veins */
+        m.light = juce::Image(juce::Image::SingleChannel, w, h, true);
+        juce::Graphics g(m.light);
+        g.addTransform(juce::AffineTransform::scale(sc));
+        g.setColour(juce::Colours::white);
+        g.fillPath(dispPath);
+        for (const auto &[v, wd] : veinTree)
+            g.strokePath(v, juce::PathStrokeType(wd * 0.8f));
+    }
     for (auto [im, mode] : {std::pair<juce::Image *, int>{&m.body, M_BODY}, {&m.raised, M_RAISED}, {&m.recess, M_RECESS},
                             {&m.keep, M_KEEP}}) {
         *im = juce::Image(juce::Image::SingleChannel, w, h, true);

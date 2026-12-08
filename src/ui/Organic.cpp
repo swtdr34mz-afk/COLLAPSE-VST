@@ -154,6 +154,10 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
     blurF(recessB, w, h, std::max(1, (int)(1.5f * sc)));
     blurF(keep, w, h, std::max(1, (int)(2.0f * sc)));
 
+    /* the light from inside (the displays, the veins), spread into the metal round it */
+    std::vector<float> inner = field(m.light);
+    blurF(inner, w, h, std::max(2, (int)(16.0f * sc)));
+
     /* the slime: blobs at the joints and the lower edges, drips hanging from them; never on a control */
     std::vector<float> slime((size_t)(w * h), 0.0f);
     {
@@ -306,6 +310,10 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
             r *= 1.0f - 0.35f * pat, g *= 1.0f - 0.25f * pat, b *= 1.0f - 0.4f * pat;
             lightPixel(r, g, b, nx, ny, nz, (float)x / sc, (float)y / sc, gloss, spec, sl, ao, 0.35f + 0.4f * body[i] + 0.8f * mt);
             juce::ignoreUnused(px);
+            {   /* lit from inside: laser green in the metal round the glass and along the veins, deep in the crevices most */
+                const float e = inner[i] * (0.6f + 0.6f * (1.0f - ao)) * (1.0f - 0.9f * keep[i]);
+                r += 0.03f * e, g += 0.34f * e, b += 0.08f * e;
+            }
             bd.setPixelColour(x, y, juce::Colour(to8(r), to8(g), to8(b)));
         }
     });

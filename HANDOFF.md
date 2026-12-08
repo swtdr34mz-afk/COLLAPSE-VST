@@ -2,6 +2,7 @@
 
 ## Entscheidungen von Tom
 - Umfang: **Erweitert** – 8 Instrumente (FM-1-Sechs + PLATE + STRING), alle Seiten direkt im Panel, 64 Steps, PERFORM, GM-Noten, Einzelausgänge, DAWLESS/DAW.
+- Look-Stand 8.12. 13 Uhr (nach Toms Feedback): Formen aus der Natur statt Kreisen (Linse = Nautilus-Schale mit Goldene-Spirale-Kammern, Display = Ei-Mündung mit Metalllippe, Dornen im goldenen Winkel, MASS/CHAOS-Rosetten nach Phyllotaxis, Lichtadern als verzweigte Bäume), Laser-Grün (LUMIDIUM-Referenz), altes olivgraues Alien-Metall mit Abrieb/Patina/Schmutz (Zepter-Referenz), Kupplungen/Spiralen an Kabeln, jedes Bedienelement ein Unikat, Display filmisch (keine Kaustik/kein Wabern), Display-Licht leuchtet ins Metall. Tom will es weiter 'alienhafter' und hochwertig wie im Film.
 - Look (nach 4 Runden Entwürfen): **Skizze B „Alien Pod“** aus docs/look (K-Jofol-Winamp-Skin-Stil: Rauchchrom, organische runde Module, runde Linsen-Displays mit Teal-LCD, Chrom-Knopf-Cluster, Leuchtbögen) **plus Biomechanik**: gerippte, knochenartige Gelenke zwischen den Modulen, Kabel/Sehnen, Lichtadern – „wie von einem anderen Stern“. Referenzen waren K-Jofol/Winamp-Skins, Alien-Cockpits, Y2K-Sony (nur als Stimmung; keine Fremdbilder im Repo).
 - Plugin-Standard (Skill swtdr34mz-plugin-standard) gilt komplett.
 

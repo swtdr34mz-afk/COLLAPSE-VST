@@ -145,8 +145,7 @@ void BioDisplay::update(float d, float t, const std::function<void(juce::Graphic
             /* swelling toward the eye: the middle magnified; the water wavering over it */
             const float dxc = ((float)x - cx) / cx, dyc = ((float)y - cy) / cy, rr2 = juce::jmin(1.0f, dxc * dxc + dyc * dyc);
             const float mag = 1.0f - 0.07f * (1.0f - rr2) * deep[i0];
-            const float wx = std::sin(0.045f * fy + t * 1.7f + 1.3f * std::sin(0.031f * fx - t * 0.8f)) + 0.6f * std::sin(0.07f * (fx + fy) - t * 2.3f);
-            const float wy = std::sin(0.041f * fx - t * 1.4f + 1.1f * std::sin(0.036f * fy + t * 0.6f)) + 0.6f * std::sin(0.06f * (fx - fy) + t * 1.9f);
+            const float wx = 0.25f * std::sin(0.03f * fy + t * 0.5f), wy = 0.25f * std::sin(0.028f * fx - t * 0.4f);   /* (barely: a living thing, still) */
             const int sx = juce::jlimit(0, w - 1, (int)(cx + ((float)x - cx) * mag + A * wx * deep[i0]));
             const int sy = juce::jlimit(0, h - 1, (int)(cy + ((float)y - cy) * mag + A * wy * deep[i0]));
             const size_t i = (size_t)(sy * w + sx);
@@ -155,23 +154,27 @@ void BioDisplay::update(float d, float t, const std::function<void(juce::Graphic
             const float heart = (1.0f - e * e) * 0.9f + 0.1f, core = std::pow(1.0f - e, 4.0f) * 0.45f;
             /* the membrane between the cells: dark, wet, a little of their light bleeding into it */
             const float m = 0.02f + 0.04f * organic::vnoise(fx * 0.5f, fy * 0.5f, seed);
-            float r = 0.008f + m * 0.25f + (c.r * heart + c.r * core) * flick;
-            float g = 0.03f + m + (c.g * heart + c.g * core) * flick;
-            float b = 0.04f + m * 1.1f + (c.b * heart + c.b * core) * flick;
+            float r = 0.006f + m * 0.15f + (c.r * heart + c.r * core) * flick;
+            float g = 0.022f + m * 0.9f + (c.g * heart + c.g * core) * flick;
+            float b = 0.012f + m * 0.35f + (c.b * heart + c.b * core) * flick;
             const float lum = juce::jmax(r, g, b);
             r += 0.12f * lum * e, g += 0.12f * lum * e, b += 0.12f * lum * e;
             /* light running over the water (caustics), the lamp in its bulge, the meniscus at its rim */
-            const float q = std::sin(0.05f * fx + 1.7f * std::sin(0.04f * fy + t * 0.9f) + t * 1.1f)
-                            * std::sin(0.047f * fy + 1.5f * std::sin(0.035f * fx - t * 0.7f) - t * 0.8f);
-            const float caust = std::pow(juce::jmax(0.0f, q), 7.0f) * 0.28f * deep[i0];
+            /* depth: plankton drifting deep under the picture, the grain of a film */
+            const float pl = organic::vnoise(fx * 0.22f + t * 0.15f, fy * 0.22f - t * 0.1f, seed + 3u);
+            const float caust = std::pow(juce::jmax(0.0f, pl - 0.72f) * 3.5f, 3.0f) * 0.25f * deep[i0];
+            const uint32_t hsh = (uint32_t)(x * 73856093) ^ (uint32_t)(y * 19349663) ^ (uint32_t)(t * 30.0f) * 83492791u;
+            const float grain = ((float)(hsh % 1000u) / 1000.0f - 0.5f) * 0.035f;
             const float hx = cx * (1.45f + 0.05f * std::sin(t * 0.5f)), hy = cy * (0.42f + 0.04f * std::sin(t * 0.37f));
             const float sd2 = (((float)x - hx) * ((float)x - hx) + ((float)y - hy) * ((float)y - hy)) / (cx * cx * 0.05f);
             const float lamp = std::exp(-sd2) * 0.22f * deep[i0];
             const float rim = juce::jlimit(0.0f, 1.0f, (0.85f - deep[i0]) * 2.0f);   /* the meniscus: darker, a lit lip */
             const float lip = rim * juce::jmax(0.0f, -dxc * 0.5f - dyc * 0.8f);
-            r = r * (1.0f - 0.55f * rim) + caust * 0.45f + lamp + lip * 0.12f;
-            g = g * (1.0f - 0.55f * rim) + caust * 0.95f + lamp + lip * 0.25f;
-            b = b * (1.0f - 0.55f * rim) + caust * 1.0f + lamp + lip * 0.28f;
+            /* the metal lip's shadow over the glass (from the upper left, as the key light falls) */
+            const float shade = juce::jlimit(0.0f, 1.0f, (0.9f - deep[i0]) * 1.6f) * (0.6f + 0.4f * juce::jmax(0.0f, -dxc - dyc));
+            r = r * (1.0f - 0.7f * rim - 0.4f * shade) + caust * 0.25f + lamp * 0.6f + lip * 0.06f + grain;
+            g = g * (1.0f - 0.7f * rim - 0.4f * shade) + caust * 1.0f + lamp * 0.7f + lip * 0.12f + grain;
+            b = b * (1.0f - 0.7f * rim - 0.4f * shade) + caust * 0.35f + lamp * 0.7f + lip * 0.10f + grain;
             const juce::Colour col((juce::uint8)juce::jlimit(0, 255, (int)(r * 255)), (juce::uint8)juce::jlimit(0, 255, (int)(g * 255)),
                                    (juce::uint8)juce::jlimit(0, 255, (int)(b * 255)));
             dst.setPixelColour(x, y, col.withAlpha(shp));

@@ -27,6 +27,7 @@ void parallelRows(int rows, const std::function<void(int)> &row);
  * places (no slime, no deep wrinkles there). Lights the albedo (the vector drawing) as wet alien flesh. */
 struct Masks {
     juce::Image body, raised, recess, keep;      /* single channel, the albedo's size */
+    juce::Image light;                           /* where light comes from inside (the displays, the veins): it shines into the metal */
     std::vector<juce::Point<float>> slimeAt;     /* where slime gathers (units): joints, lower edges */
     std::vector<std::pair<juce::Point<float>, juce::Point<float>>> strands;   /* threads of slime hanging between two points */
 };

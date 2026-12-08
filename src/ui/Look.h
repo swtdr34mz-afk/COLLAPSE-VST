@@ -43,6 +43,8 @@ public:
     /* the shapes the panel uses again in its moving parts */
     juce::Path lensBody, armPath, podPath, seqPath, clusterPath;
     juce::Path lcdPath, tabPath, patPath, fieldPath;   /* the windows: grown, never round */
+    juce::Path dispPath;                                /* the lens's living glass, inside its metal lip */
+    std::vector<std::pair<juce::Path, float>> veinTree; /* light veins branching out of the lens, as a tree grows */
     /* a shape grown out of a drawn one: its outline pushed in and out (amp units), a seed for each */
     static juce::Path organify(const juce::Path &p, float amp, uint32_t seed);
     std::vector<juce::Path> veins;               /* channels the light pulses along */

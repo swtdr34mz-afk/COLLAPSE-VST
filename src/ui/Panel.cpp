@@ -110,9 +110,9 @@ Panel::Panel(CollapseProcessor &p) : proc(p)
                                                       b.getCentreX(), b.getCentreY()));
         return q;
     };
-    lensD = std::make_unique<BioDisplay>(inset(look->lcdPath, 4.0f), 1.7f, 11u);
-    tabsD = std::make_unique<BioDisplay>(inset(look->tabPath, 3.0f), 1.35f, 23u);
-    patD = std::make_unique<BioDisplay>(inset(look->patPath, 3.0f), 1.4f, 37u);
+    lensD = std::make_unique<BioDisplay>(look->dispPath, 1.25f, 11u);
+    tabsD = std::make_unique<BioDisplay>(inset(look->tabPath, 3.0f), 1.1f, 23u);
+    patD = std::make_unique<BioDisplay>(inset(look->patPath, 3.0f), 1.1f, 37u);
     setOpaque(true);
     setWantsKeyboardFocus(false);
     startTimerHz(30);
@@ -188,7 +188,7 @@ std::vector<Panel::Button> Panel::buttons() const
     b.push_back({B_RESET, R(pw.getX() + 230, pw.getY() + 52, 90, 24), false});
     b.push_back({B_MODE, R(SEQ.getX() + 300, SEQ.getY() + 192, 200, 26), false});
     b.push_back({B_STUDIO, R(SEQ.getX() + 520, SEQ.getY() + 192, 120, 26), false});
-    b.push_back({B_ZLENS, R(LX - 80, LY - LR + 26, 160, 22), false});
+    b.push_back({B_ZLENS, R(LX - 70, LY - LCD_R - 14, 160, 20), false});
     b.push_back({B_ZPOD, R(POD.getX() + 40, POD.getY() + 84, 420, 26), false});
     b.push_back({B_ZSEQ, R(SEQ.getX() + 60, SEQ.getY() + 192, 200, 26), false});
     return b;
@@ -334,11 +334,16 @@ void Panel::drawDynamic(juce::Graphics &g)
             g.fillPath(d);
         }
     }
+    for (size_t i = 0; i < look->veinTree.size(); ++i) {
+        const auto &[v, wd] = look->veinTree[i];
+        const float run = std::sin(tsec * 2.2f - (float)i * 0.35f) * 0.5f + 0.5f;
+        g.setColour(col::ink.withAlpha(0.15f + 0.5f * run * run));
+        g.strokePath(v, juce::PathStrokeType(wd * 0.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
     drawTransport(g);
     lensD->update(partsMade, tsec, [this](juce::Graphics &gg) { drawLens(gg); });
     lensD->draw(g);
-    filament(g, look->lcdPath, tsec, col::ink.withAlpha(0.85f), 1.2f, 1u);
-    text(g, "SPRING WEB", R(LX - 80, LY - LR + 28, 160, 18), 13,
+    text(g, "SPRING WEB", R(LX - 70, LY - LCD_R - 12, 160, 16), 12,
          swtd::HelpSettings::zoom() ? col::teal : col::label.withAlpha(0.8f));
     drawPod(g);
     drawSeq(g);
@@ -380,7 +385,7 @@ void Panel::drawLens(juce::Graphics &g)
 {
     /* the hologram: radar rings, a slow sweep, the web of eight masses (pushed where the web has pushed them) */
     juce::Graphics::ScopedSaveState st(g);
-    g.reduceClipRegion(look->lcdPath);
+    g.reduceClipRegion(look->dispPath);
     for (int i = 1; i <= 4; ++i) {
         const float r = LCD_R * 0.23f * (float)i;
         g.setColour(col::teal.withAlpha(0.08f + 0.02f * (float)i));
@@ -400,8 +405,8 @@ void Panel::drawLens(juce::Graphics &g)
     P n[NINST];
     for (int t = 0; t < NINST; ++t) {
         const float a = (float)t / NINST * juce::MathConstants<float>::twoPi - juce::MathConstants<float>::halfPi;
-        const float rr = 108.0f + 10.0f * std::sin((float)t * 2.3f);
-        n[t] = {LX + rr * std::cos(a) + proc.disp[t][0].load() * 0.9f, LY + 4 + rr * 0.78f * std::sin(a) + proc.disp[t][1].load() * 0.7f};
+        const float rr = 102.0f + 8.0f * std::sin((float)t * 2.3f);
+        n[t] = {LX + rr * std::cos(a) + proc.disp[t][0].load() * 0.9f, LY - 8 + rr * 0.66f * std::sin(a) + proc.disp[t][1].load() * 0.7f};
     }
     auto tied = [topo](int i, int j) {
         if (topo == 3)
@@ -445,7 +450,7 @@ void Panel::drawLens(juce::Graphics &g)
     }
     /* the words: the pattern, the clock, the knob last moved (its sweetspot big, as the FM-1 shows it) */
     const int slot = proc.getCurrentProgram();
-    text(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), R(LX - 160, LY - 164, 320, 28), 23,
+    text(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), R(LX - 120, LY - 142, 250, 28), 22,
          col::ink);
     const bool host = proc.hostPlaying.load();
     const bool daw = proc.value(gp(G_SEQMODE)) > 0.5f;
@@ -453,7 +458,7 @@ void Panel::drawLens(juce::Graphics &g)
     clock += daw ? "DAW: MIDI ONLY" : host ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
     if (proc.nextPending.load())
         clock += "  > NEXT";
-    text(g, clock, R(LX - 160, LY - 134, 320, 20), 15, col::ink.withAlpha(0.85f));
+    text(g, clock, R(LX - 110, LY - 114, 230, 20), 14, col::ink.withAlpha(0.85f));
     juce::String big, small;
     if (lastTouched >= 0 && juce::Time::getMillisecondCounter() - touchedAt < 2500) {
         big = valueText(lastTouched, proc.value(lastTouched));
@@ -462,8 +467,8 @@ void Panel::drawLens(juce::Graphics &g)
         big = valueText(gp(G_MASS), proc.value(gp(G_MASS))) + " " + DOT + " " + valueText(gp(G_CHAOS), proc.value(gp(G_CHAOS)));
         small = "MASS " + DOT + " CHAOS";
     }
-    text(g, big, R(LX - 165, LY + 108, 330, 32), 28, col::ink);
-    text(g, small, R(LX - 150, LY + 142, 300, 20), 14, col::ink.withAlpha(0.8f));
+    text(g, big, R(LX - 125, LY + 96, 260, 32), 26, col::ink);
+    text(g, small, R(LX - 100, LY + 124, 210, 20), 13, col::ink.withAlpha(0.8f));
 
 }
 
@@ -563,7 +568,6 @@ void Panel::drawPod(juce::Graphics &g)
         }
     });
     tabsD->draw(g);
-    filament(g, look->tabPath, tsec, col::ink.withAlpha(0.7f), 1.0f, 2u);
     const auto ic = instColour(t);
     text(g, juce::String(INST[t].name) + "   " + INST_LINE[t], R(POD.getX() + 50, POD.getY() + 86, 470, 22), 13,
          swtd::HelpSettings::zoom() ? col::teal : col::label, juce::Justification::centredLeft);
@@ -618,7 +622,7 @@ void Panel::drawSeq(juce::Graphics &g)
             text(gg, s, R(pw.getX() + x, pw.getY() + 48, 90, 24), 15, col::amber);
     });
     patD->draw(g);
-    filament(g, look->patPath, tsec, col::ink.withAlpha(0.7f), 1.0f, 3u);
+
     /* the steps (the picked track's page), or PERFORM's pads */
     const bool perf = proc.perform.load();
     const int page = proc.stepPage.load();
@@ -713,9 +717,16 @@ void Panel::drawPod(juce::Graphics &g, int key, R r, juce::Colour tint, juce::Co
 
 void Panel::drawGlow(juce::Graphics &g)
 {
-    filament(g, look->lcdPath, tsec, col::teal.withAlpha(0.9f), 3.0f, 1u);
-    filament(g, look->tabPath, tsec, col::teal.withAlpha(0.7f), 2.0f, 2u);
-    filament(g, look->patPath, tsec, col::teal.withAlpha(0.7f), 2.0f, 3u);
+    /* the vein trees: light pulsing out of the glass into the metal, along every branch */
+    {
+        const float e = juce::jlimit(0.0f, 1.0f, energySm);
+        for (size_t i = 0; i < look->veinTree.size(); ++i) {
+            const auto &[v, wd] = look->veinTree[i];
+            const float run = std::sin(tsec * 2.2f - (float)i * 0.35f) * 0.5f + 0.5f;   /* (outward, branch by branch) */
+            g.setColour(col::teal.withAlpha((0.25f + 0.55f * e) * (0.35f + 0.65f * run * run)));
+            g.strokePath(v, juce::PathStrokeType(wd * 0.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
     lensD->drawLight(g);
     tabsD->drawLight(g);
     patD->drawLight(g);
@@ -796,8 +807,8 @@ void Panel::drawGlow(juce::Graphics &g)
     /* the hologram's masses, the pod's meter */
     for (int t = 0; t < NINST; ++t) {
         const float a = (float)t / NINST * juce::MathConstants<float>::twoPi - juce::MathConstants<float>::halfPi;
-        const float rr = 108.0f + 10.0f * std::sin((float)t * 2.3f), en = juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.6f);
-        const P n(LX + rr * std::cos(a) + proc.disp[t][0].load() * 0.9f, LY + 4 + rr * 0.78f * std::sin(a) + proc.disp[t][1].load() * 0.7f);
+        const float rr = 102.0f + 8.0f * std::sin((float)t * 2.3f), en = juce::jlimit(0.0f, 1.0f, proc.env[t].load() * 1.6f);
+        const P n(LX + rr * std::cos(a) + proc.disp[t][0].load() * 0.9f, LY - 8 + rr * 0.66f * std::sin(a) + proc.disp[t][1].load() * 0.7f);
         g.setColour(instColour(t).interpolatedWith(col::ink, 0.4f).withAlpha(0.4f + 0.6f * en));
         g.fillEllipse(n.x - 8 - 8 * en, n.y - 8 - 8 * en, 16 + 16 * en, 16 + 16 * en);
     }
