@@ -1,0 +1,11 @@
+# Changes
+
+## Unreleased
+- COLLAPSE is an original creation by swtdr34mz: it started life as a mod for the M-Vave FM-1 and now grows up into a full plugin
+- A drum machine without samples: eight bodies of mass, springs and metal get struck, ring and shove each other through a living web (kick, snare, hats, glitch, perc, bass, PLATE and STRING)
+- 16 pattern slots, 64 steps per track, PERFORM pads, MUTATE, MIDI in on the General MIDI drum notes, 8 stereo outs
+- Fat and warm on purpose: thick mids, soft highs, GLUE tape, WEIGHT for the low end, WIDTH from the physics itself, every saturation at 16x
+- Ear and speaker guard: nothing keeps ringing after STOP, harsh highs are tamed, the output never goes over -3 dBFS
+- An alien biomech pod that lives: knobs turn under a light that stays put, a brain floats in the lens, green acid flows and pulses like blood
+- Windows VST3
+- Closing the host with COLLAPSE open no longer crashes it
