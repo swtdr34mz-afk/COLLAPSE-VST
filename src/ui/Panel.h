@@ -52,11 +52,25 @@ private:
     struct Skin {                                /* the approved picture, cleaned, and its live parts */
         Skin();
         juce::Image bg, knob[9], stepOn[3], pageOn, tabOn, ring;
+        struct Turn {                            /* a knob that really turns: its body turns, the room's light stays */
+            int n = 0;
+            std::vector<float> rgba, light;      /* the body (premultiplied, 0..1) and the light on it (luminance) */
+            juce::Image spec, out;               /* the highlights (they stay), the knob as drawn now */
+            float lastA = 1e9f, lastB = 1e9f;
+        } turn[9];
+        std::vector<float> lens;                 /* the lens's glass (2x, rgb), for the liquid */
+        int lensN = 0;
+        juce::Image lensOut, acidOut;
+        std::vector<unsigned char> acidMask, acidPhase;
+        int acidW = 0, acidH = 0;
     };
     static juce::Rectangle<float> skinSection(int s);
     void skinText(juce::Graphics &g, const juce::String &s, juce::Rectangle<float> r, float size, juce::Colour c,
                   juce::Justification j = juce::Justification::centred);
     void paintSkin(juce::Graphics &g);
+    void paintAcid(juce::Graphics &g, Skin &sk);
+    void paintLensLiquid(juce::Graphics &g, Skin &sk);
+    void drawTurnedKnob(juce::Graphics &g, Skin &sk, const Knob &k, float angle);
     void paintZoomOverlay(juce::Graphics &g);
     enum Btn { B_NONE = -1, B_PLAY, B_STOP, B_PREV, B_NEXT, B_PERFORM, B_TAB0, B_INST0 = B_TAB0 + NTABS,
                B_MUTE0 = B_INST0 + 8, B_STEP0 = B_MUTE0 + 8, B_PAGE0 = B_STEP0 + 16, B_XPAD0 = B_PAGE0 + 4,

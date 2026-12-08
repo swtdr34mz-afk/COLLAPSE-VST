@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- The machine lives: knobs really turn under a light that stays put, the brain floats in the liquid of the lens, and the green acid pulses through it all like a heartbeat
 - New look: the biomechanical alien pod in wet liquid chrome and toxic acid green, every knob its own glass eye
 - Ear and speaker protection: nothing keeps ringing or whistling after STOP (quiet within 3 seconds), loud highs above 5 kHz are pulled down automatically, no DC, the output never goes over -3 dBFS
 - A thicker, warmer tone: fuller mids, softer highs, quieter hi-hats

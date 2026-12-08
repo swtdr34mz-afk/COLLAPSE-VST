@@ -68,7 +68,16 @@ juce_add_binary_data(CollapseData SOURCES
     resources/skin/bg.jpg resources/skin/k0.png resources/skin/k1.png resources/skin/k2.png resources/skin/k3.png
     resources/skin/mass.png resources/skin/chaos.png resources/skin/level.png resources/skin/length.png resources/skin/link.png
     resources/skin/step_on0.png resources/skin/step_on1.png resources/skin/step_on2.png resources/skin/page_on.png
-    resources/skin/tab_on.png resources/skin/kick_ring.png)
+    resources/skin/tab_on.png resources/skin/kick_ring.png resources/skin/lens.jpg resources/skin/acid.png
+    resources/skin/t_k0_base.png resources/skin/t_k0_light.png resources/skin/t_k0_spec.png
+    resources/skin/t_k1_base.png resources/skin/t_k1_light.png resources/skin/t_k1_spec.png
+    resources/skin/t_k2_base.png resources/skin/t_k2_light.png resources/skin/t_k2_spec.png
+    resources/skin/t_k3_base.png resources/skin/t_k3_light.png resources/skin/t_k3_spec.png
+    resources/skin/t_mass_base.png resources/skin/t_mass_light.png resources/skin/t_mass_spec.png
+    resources/skin/t_chaos_base.png resources/skin/t_chaos_light.png resources/skin/t_chaos_spec.png
+    resources/skin/t_level_base.png resources/skin/t_level_light.png resources/skin/t_level_spec.png
+    resources/skin/t_length_base.png resources/skin/t_length_light.png resources/skin/t_length_spec.png
+    resources/skin/t_link_base.png resources/skin/t_link_light.png resources/skin/t_link_spec.png)
 
 set(COLLAPSE_SOURCES
     src/PluginProcessor.cpp

@@ -103,3 +103,57 @@ big = cv2.resize(img, (W * 2, H * 2), interpolation=cv2.INTER_LANCZOS4)
 cv2.imwrite(os.path.join(OUT, "bg.jpg"), big, [cv2.IMWRITE_JPEG_QUALITY, 93])
 cv2.imwrite("/tmp/skin_clean.png", img)
 print("ok", OUT)
+
+# ---- what moves (8.12. evening) -------------------------------------------------------------------------------
+# knobs turned for real: a base that turns (its highlights taken out), the room's light on it that stays
+# (a soft luminance map), the highlights that stay; all at 2x for sharpness
+up = cv2.resize(src, (W * 2, H * 2), interpolation=cv2.INTER_LANCZOS4)
+TURN = {"k0": (892, 393, 54), "k1": (1044, 393, 54), "k2": (1197, 393, 54), "k3": (1348, 393, 54),
+        "mass": (668, 478, 57), "chaos": (543, 597, 57),
+        "level": (1490, 322, 33), "length": (1490, 432, 33), "link": (1490, 542, 33)}
+LABEL = {"mass": (668, 520), "chaos": (543, 643)}
+for name, (x, y, r) in TURN.items():
+    X, Y, Rr, F = 2 * x, 2 * y, 2 * r, 6
+    R = Rr + F
+    p = up[Y - R:Y + R, X - R:X + R].copy()
+    yy, xx = np.mgrid[-R:R, -R:R]
+    a = np.clip((Rr + F - np.sqrt(xx * xx + yy * yy)) / (2 * F), 0, 1)
+    if name in LABEL:                           # its printed name stays upright: taken out here, drawn live
+        lx, ly = LABEL[name]
+        lm = np.zeros(p.shape[:2], np.uint8)
+        x0, y0 = 2 * (lx - 34) - (X - R), 2 * (ly - 11) - (Y - R)
+        roi = p[y0:y0 + 44, x0:x0 + 136]
+        lm[y0:y0 + 44, x0:x0 + 136] = (roi.max(axis=2) > 150).astype(np.uint8) * 255
+        p = cv2.inpaint(p, cv2.dilate(lm, np.ones((5, 5), np.uint8)), 6, cv2.INPAINT_TELEA)
+    lum = p.max(axis=2).astype(np.float32)
+    hi = np.clip((lum - 205.0) / 40.0, 0, 1)    # the highlights: they belong to the room, not the knob
+    him = (cv2.dilate((hi > 0.05).astype(np.uint8), np.ones((5, 5), np.uint8)) * 255)
+    base = cv2.inpaint(p, him, 5, cv2.INPAINT_TELEA)
+    light = cv2.GaussianBlur(base.max(axis=2).astype(np.float32), (0, 0), Rr * 0.28)
+    cv2.imwrite(os.path.join(OUT, f"t_{name}_base.png"), np.dstack([base, (a * 255).astype(np.uint8)]))
+    cv2.imwrite(os.path.join(OUT, f"t_{name}_light.png"), np.clip(light, 1, 255).astype(np.uint8))
+    spec = cv2.GaussianBlur(hi, (0, 0), 1.0) * a
+    cv2.imwrite(os.path.join(OUT, f"t_{name}_spec.png"), np.dstack([p, (spec * 255).astype(np.uint8)]))
+
+# the lens: its glass at 2x, for the liquid to move (centre 397,345, radius 204)
+LC, LR = (397, 345), 204
+clean2 = cv2.resize(img, (W * 2, H * 2), interpolation=cv2.INTER_LANCZOS4)   # (the cleaned glass: its words are live)
+lens = clean2[2 * (LC[1] - LR):2 * (LC[1] + LR), 2 * (LC[0] - LR):2 * (LC[0] + LR)]
+cv2.imwrite(os.path.join(OUT, "lens.jpg"), lens, [cv2.IMWRITE_JPEG_QUALITY, 93])
+
+# the acid: where the green liquid is (R), and the phase its pulse travels by (G): out from the lens, downwards
+hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.float32)
+acid = np.clip((hsv[..., 1] - 110) / 80, 0, 1) * np.clip((hsv[..., 2] - 90) / 90, 0, 1) * \
+       ((hsv[..., 0] > 28) & (hsv[..., 0] < 75)).astype(np.float32)
+yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+phase = 0.9 * np.sqrt((xx - LC[0]) ** 2 + (yy - LC[1]) ** 2) + 0.6 * yy
+acid *= np.clip((np.sqrt((xx - LC[0]) ** 2 + (yy - LC[1]) ** 2) - LR + 4) / 8, 0, 1)   # (the lens moves by itself)
+for (kx, ky, kr) in TURN.values():               # (nor under the knobs: they turn)
+    acid *= np.clip((np.sqrt((xx - kx) ** 2 + (yy - ky) ** 2) - kr) / 4, 0, 1)
+phase += 25 * cv2.GaussianBlur(np.random.RandomState(7).rand(H, W).astype(np.float32), (0, 0), 18) * 40
+small = (720, 450)
+am = cv2.resize(acid, small, interpolation=cv2.INTER_AREA)
+ph = cv2.resize(phase, small, interpolation=cv2.INTER_AREA)
+out = np.dstack([np.zeros(small[::-1], np.uint8), (np.mod(ph, 256)).astype(np.uint8), (am * 255).astype(np.uint8)])
+cv2.imwrite(os.path.join(OUT, "acid.png"), out)
+print("moving parts ok")
