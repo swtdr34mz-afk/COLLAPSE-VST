@@ -142,6 +142,17 @@ jobs:
           Copy-Item -Recurse "$a/VST3/$($env:PRODUCT).vst3" $o/
           Copy-Item README.md $o/
           Compress-Archive -Path $o -DestinationPath "$o.zip"
+          # for testers without a DAW (beta channel only, never in a release): the standalone app on its own
+          $b = "beta/$($env:ZIP)-Windows-Standalone"
+          New-Item -ItemType Directory -Force $b | Out-Null
+          Copy-Item "$a/Standalone/$($env:PRODUCT).exe" $b/
+          Compress-Archive -Path $b -DestinationPath "$b.zip"
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: COLLAPSE-Windows-Standalone
+          path: beta/*.zip
 
       - name: auval (macOS)
         if: runner.os == 'macOS'
