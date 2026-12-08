@@ -771,7 +771,7 @@ void string_body_hit(string_body_t *b, const float *p, float vel, uint32_t *ns)
         b->x[i] *= c;
     b->k = k;
     b->d = fm_expf(-1.0f / ((0.06f + 6.0f * decay * decay) * g_tscale));
-    b->dh = 0.0004f + 0.012f * (1.0f - tone) * (1.0f - tone);   /* felt: the highs gone at once */
+    b->dh = 0.00004f + 0.0016f * (1.0f - tone) * (1.0f - tone);   /* felt: the highs gone at once (small: the note itself must ring as long as DECAY says) */
     b->m_at = tone > 0.75f ? 0 : tone > 0.4f ? 1 : tone > 0.15f ? 2 : NT / 2 - 1;
     b->m_len = b->m_left = 2.0f + 40.0f * (1.0f - tone) * (1.0f - tone);
     b->m_amp = 2.0f * 0.45f * vel / b->m_len;

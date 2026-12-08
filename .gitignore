@@ -3,3 +3,4 @@ build-*/
 *.wav
 .DS_Store
 *.pkg
+build-tests/

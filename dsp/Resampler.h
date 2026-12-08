@@ -15,6 +15,7 @@ class Resampler
 {
 public:
     static constexpr int TAPS = 32, HALF = TAPS / 2, PHASES = 1024, RING = 1 << 15;
+    static constexpr double PI = 3.14159265358979323846;
 
     void prepare(double hostRate, int channels)
     {
@@ -30,7 +31,7 @@ public:
             for (int k = 0; k < TAPS; ++k) {
                 const double x = (double)(k - HALF + 1) - frac;    /* taps at i-15 .. i+16 */
                 const double w = x / (double)HALF, win = std::fabs(w) >= 1.0 ? 0.0 : bessel(beta * std::sqrt(1.0 - w * w)) / bessel(beta);
-                const double s = x == 0.0 ? cut : std::sin(M_PI * cut * x) / (M_PI * x);
+                const double s = x == 0.0 ? cut : std::sin(PI * cut * x) / (PI * x);
                 table[(size_t)(ph * TAPS + k)] = (float)(s * win);
                 sum += s * win;
             }
