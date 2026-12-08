@@ -89,7 +89,7 @@ static std::array<int, 4> tabParams(int tab, int t)
     case Panel::T_WEB: return {gp(G_TENSION), gp(G_DAMP), gp(G_REACH), gp(G_DRIFT)};
     case Panel::T_MASTER: return {gp(G_DRIVE), gp(G_SPACE), gp(G_PITCH), gp(G_GLITCH)};
     case Panel::T_MUTATE: return {gp(G_ERODE), gp(G_MORPH), gp(G_ENTANGLE), gp(G_RIPPLE)};
-    default: return {gp(G_BPM), gp(G_SWING), gp(G_VOLUME), -1};
+    default: return {gp(G_BPM), gp(G_SWING), gp(G_WEIGHT), gp(G_VOLUME)};
     }
 }
 static juce::String shortName(int p)

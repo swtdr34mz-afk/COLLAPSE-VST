@@ -100,3 +100,4 @@ extern const char *const PAD_NAME[NPADS];
 enum { MU_ERODE, MU_MORPH, MU_ENTANGLE, MU_RIPPLE };
 extern const macro_t MUTATE_KNOB[4];
 void factory_load(int i, pattern_t *p);   /* a pattern in its factory state (dsp/patterns.cpp) */
+void plugin_voicing(pattern_t *p);      /* the plugin's voicing: more weight in the kick and the bass (dsp/patterns.cpp) */

@@ -289,3 +289,30 @@ void factory_load(int i, pattern_t *p)   /* a pattern in its factory state (as t
             }
     }
 }
+
+/* The plugin's voicing of a factory pattern (after factory_load): more weight in the kick and the bass, a steadier
+ * floor under the physics. Kick and bass a little louder, the kick lower and longer and bouncing less, a kick on the
+ * 1 and the 3 of its track and the bass on the 1, half the drift and the glitch. (The FM-1's patterns as they are:
+ * factory_load alone.) */
+void plugin_voicing(pattern_t *p)
+{
+    auto up = [](uint8_t &v, int d) { v = (uint8_t)(v + d > 127 ? 127 : v + d < 0 ? 0 : v + d); };
+    track_t &k = p->tr[I_KICK], &b = p->tr[I_BASS];
+    up(k.level, 10);
+    up(b.level, 8);
+    up(k.p[0], -8);                              /* TUNE: lower */
+    up(k.p[2], 10);                              /* DECAY: longer */
+    if (k.fx[FX_CHAOS] > 30)                     /* (fewer bounces on the kick) */
+        k.fx[FX_CHAOS] = 30;
+    auto set = [](track_t &t, int s) {
+        t.steps[s >> 5] |= 1u << (s & 31);
+        t.acc[s >> 5] |= 1u << (s & 31);
+    };
+    if (k.len >= 16)
+        set(k, 0), set(k, 8);
+    else
+        set(k, 0);
+    set(b, 0);
+    p->drift = (uint8_t)(p->drift / 2);
+    p->glitch = (uint8_t)(p->glitch / 2);
+}

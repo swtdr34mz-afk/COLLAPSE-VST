@@ -10,7 +10,7 @@ static const char *const TP_ID[NTP] = {"k1", "k2", "k3", "k4", "fm", "grain", "f
                                        "bounce", "rate", "depth", "shape", "target", "level", "len", "link"};
 static const char *const GP_ID[NGP] = {"mass", "chaos", "bpm", "swing", "drift", "drive", "space", "pitch", "glitch",
                                        "tension", "damp", "reach", "erode", "morph", "entangle", "ripple", "volume",
-                                       "seqmode"};
+                                       "seqmode", "weight"};
 
 static juce::String paramId(int p)
 {
@@ -29,6 +29,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CollapseProcessor::createLay
 {
     pattern_t f;
     factory_load(0, &f);
+    plugin_voicing(&f);
     float def[NPARAM] = {};
     fromPattern(f, def);
     juce::AudioProcessorValueTreeState::ParameterLayout l;
@@ -44,6 +45,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout CollapseProcessor::createLay
             r = {0.0f, 2.0f, 0.0f, 0.5f}, d = 1.0f;
         else if (g == G_SEQMODE)
             r = {0.0f, 1.0f, 1.0f}, d = 0.0f;
+        else if (g == G_WEIGHT)
+            d = 64.0f;
         else if (g >= G_ERODE && g <= G_RIPPLE)
             d = 0.0f;
         auto attr = juce::AudioParameterFloatAttributes().withStringFromValueFunction(
@@ -60,6 +63,7 @@ CollapseProcessor::CollapseProcessor()
         params[(size_t)p] = apvts.getParameter(paramId(p));
     for (int i = 0; i < NPATTERNS; ++i) {
         factory_load(i, &slots[(size_t)i]);
+        plugin_voicing(&slots[(size_t)i]);
         names[(size_t)i] = FACTORY[i].name;
     }
     for (int t = 0; t < NINST; ++t) {
@@ -151,6 +155,7 @@ void CollapseProcessor::resetSlot()
     {
         const juce::SpinLock::ScopedLockType l(slotLock);
         factory_load(i, &slots[(size_t)i]);
+        plugin_voicing(&slots[(size_t)i]);
         names[(size_t)i] = FACTORY[i].name;
     }
     loadSlotIntoParams(i);
@@ -160,6 +165,7 @@ bool CollapseProcessor::slotEdited() const
 {
     pattern_t f, cur = slotCopy(slotNow.load());
     factory_load(slotNow.load(), &f);
+    plugin_voicing(&f);
     return std::memcmp(&f, &cur, sizeof f) != 0;
 }
 
@@ -407,10 +413,32 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         dry = dry || (getBus(false, b) != nullptr && getBus(false, b)->isEnabled() && getBus(false, b)->getNumberOfChannels() > 0);
     renderAhead(Resampler::needed(p0 + r * N) + 1, dry);
     const float vol = vals[(size_t)gp(G_VOLUME)];
+    {   /* WEIGHT: a low shelf (RBJ, S = 1) at 70 Hz */
+        const float gdb = vals[(size_t)gp(G_WEIGHT)] / 127.0f * 9.0f;
+        if (std::abs(gdb - shelfDb) > 0.01f || shelfFs != fs) {
+            shelfDb = gdb;
+            shelfFs = fs;
+            const double A = std::pow(10.0, gdb / 40.0), w = 2.0 * juce::MathConstants<double>::pi * 70.0 / fs;
+            const double cs = std::cos(w), al = std::sin(w) / 2.0 * std::sqrt(2.0), sa = 2.0 * std::sqrt(A) * al;
+            const double a0 = (A + 1) + (A - 1) * cs + sa;
+            sh[0] = (float)(A * ((A + 1) - (A - 1) * cs + sa) / a0);
+            sh[1] = (float)(2 * A * ((A - 1) - (A + 1) * cs) / a0);
+            sh[2] = (float)(A * ((A + 1) - (A - 1) * cs - sa) / a0);
+            sh[3] = (float)(-2 * ((A - 1) + (A + 1) * cs) / a0);
+            sh[4] = (float)(((A + 1) + (A - 1) * cs - sa) / a0);
+        }
+    }
+    auto weight = [this](int ch, float x) {
+        float *z = shz[ch];
+        const float y = sh[0] * x + z[0];
+        z[0] = sh[1] * x - sh[3] * y + z[1];
+        z[1] = sh[2] * x - sh[4] * y;
+        return std::abs(y) < 0.7f ? y : (y > 0 ? 1.0f : -1.0f) * (0.7f + 0.3f * std::tanh((std::abs(y) - 0.7f) / 0.3f));   /* (a soft knee: warm, never over) */
+    };
     auto main = getBusBuffer(buffer, false, 0);
     for (int i = 0; i < N; ++i) {
         const double q = p0 + r * i;
-        const float L = rs.read(0, q) * vol, R = rs.read(1, q) * vol;
+        const float L = weight(0, rs.read(0, q)) * vol, R = weight(1, rs.read(1, q)) * vol;
         if (main.getNumChannels() >= 2) {
             main.setSample(0, i, L);
             main.setSample(1, i, R);

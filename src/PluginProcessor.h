@@ -111,6 +111,8 @@ private:
     void renderAhead(int64_t upto, bool dry);
     std::array<std::vector<float>, 18> blk;      /* a block: L, R, then each instrument's pair */
 
+    float sh[5] = {1, 0, 0, 0, 0}, shz[2][2] = {}, shelfDb = -1.0f;   /* WEIGHT's shelf */
+    double shelfFs = 0.0;
     std::atomic<bool> internalPlay{false};
     bool wasHostPlaying = false, wasInternal = false;
     juce::AbstractFifo hitFifo{64};

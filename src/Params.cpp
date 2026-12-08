@@ -9,7 +9,7 @@ static const char *const TP_NAME[NTP] = {"K1", "K2", "K3", "K4", "FM", "GRAIN", 
                                          "BOUNCE", "RATE", "DEPTH", "SHAPE", "TARGET", "LEVEL", "LENGTH", "LINK"};
 static const char *const GP_NAME[NGP] = {"MASS", "CHAOS", "BPM", "SWING", "DRIFT", "DRIVE", "SPACE", "PITCH", "GLITCH",
                                          "TENSION", "DAMP", "REACH", "ERODE", "MORPH", "ENTANGLE", "RIPPLE", "VOLUME",
-                                         "SEQUENCER"};
+                                         "SEQUENCER", "WEIGHT"};
 const char *trackParamName(int k) { return k >= 0 && k < NTP ? TP_NAME[k] : ""; }
 const char *globalParamName(int k) { return k >= 0 && k < NGP ? GP_NAME[k] : ""; }
 
@@ -53,6 +53,8 @@ juce::String valueText(int param, float v)
         return juce::String(juce::roundToInt(v));
     if (g == G_VOLUME)
         return v <= 0.0f ? juce::String("-inf dB") : juce::String(juce::Decibels::gainToDecibels(v), 1) + " dB";
+    if (g == G_WEIGHT)
+        return "+" + juce::String(v / 127.0f * 9.0f, 1) + " dB LOWS";
     if (g == G_SEQMODE)
         return v < 0.5f ? "DAWLESS" : "DAW";
     if (param < NINST * NTP && param % NTP == TP_LEN)

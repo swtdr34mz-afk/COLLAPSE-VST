@@ -9,3 +9,5 @@
 - Follows the host's transport (DAWLESS), or only MIDI notes (DAW)
 - A stereo output for every instrument
 - Every hit on its sample: no block jitter
+- Voiced for weight: the kick and the bass louder and deeper, a steady floor under the physics
+- WEIGHT: a warm shelf of low end under the whole beat

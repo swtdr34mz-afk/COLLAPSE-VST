@@ -21,5 +21,9 @@
 2. tests/: Engine-Tests (Port = FM-1, alle Patterns endlich ≤ -3 dBFS, Gehörschutz, Release-Länge, Host-Steps samplegenau, Resampler) + render_demo.
 3. Manual (tools/manuals im Homepage-Repo), Homepage-Karte (Drum Machines, eigene Idee → ohne „in the spirit of“), PR mit Label `hold` (neues Plugin).
 
+## Sound (8.12.)
+- Tom: mehr Bass/Kick, nicht zu experimentell, aber keine 808. Umgesetzt als Plugin-Schicht (FM-1-Engine unverändert): plugin_voicing() in dsp/patterns.cpp (Kick/Bass lauter, Kick tiefer/länger/weniger Bounce, Kick auf 1 und 3, Bass auf 1, DRIFT/GLITCH halbiert) und WEIGHT-Regler (Low-Shelf 70 Hz bis +9 dB, Soft-Knee, Standard Mitte) im CLOCK-Tab.
+- Vorgeschlagen, noch nicht entschieden: echtes Stereo (2 Mikros pro Körper), neuer Hall, Master-Kleber, HQ-Modus.
+
 ## Wichtig
 - **Noch nichts releasen** (Tom, 8.12.2026): PR #1 bleibt Entwurf mit Label `hold`.
