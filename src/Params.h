@@ -13,7 +13,7 @@ namespace collapse
 enum TrackParam { TP_K1, TP_K2, TP_K3, TP_K4, TP_FM, TP_GRAIN, TP_FILTER, TP_CHAOS, TP_TYPE, TP_HARD, TP_POS, TP_BOUNCE,
                   TP_RATE, TP_DEPTH, TP_SHAPE, TP_TARGET, TP_LEVEL, TP_LEN, TP_LINK, NTP };
 enum GlobalParam { G_MASS, G_CHAOS, G_BPM, G_SWING, G_DRIFT, G_DRIVE, G_SPACE, G_PITCH, G_GLITCH, G_TENSION, G_DAMP,
-                   G_REACH, G_ERODE, G_MORPH, G_ENTANGLE, G_RIPPLE, G_VOLUME, G_SEQMODE, G_WEIGHT, G_WIDTH, G_GLUE, NGP };
+                   G_REACH, G_ERODE, G_MORPH, G_ENTANGLE, G_RIPPLE, G_VOLUME, G_WEIGHT, G_WIDTH, G_GLUE, NGP };
 constexpr int NPARAM = NINST * NTP + NGP;
 constexpr int tp(int inst, int k) { return inst * NTP + k; }
 constexpr int gp(int k) { return NINST * NTP + k; }

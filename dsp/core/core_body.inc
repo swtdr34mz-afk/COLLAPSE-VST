@@ -1785,6 +1785,16 @@ static int juce_clamp_int(int v, int lo, int hi) { return v < lo ? lo : v > hi ?
 bool hqSpace = false;
 /* HQ anti-aliasing: every body's saturation and the master DRIVE at 16x (Oversample.h). Off = the device's
  * exact samples. On adds aa_latency() samples to everything (the instrument outs are delayed to match). */
+/* the guard (plugin): a body not struck for a while fades out and is reset, so nothing rings or whistles on its
+ * own (the web can keep a hi-hat singing forever); off = the device's exact behaviour */
+bool guard = false;
+float gdSince[NINST] = {}, gdGate[NINST] = {};
+void eng_guard(bool on)
+{
+    guard = on;
+    for (int k = 0; k < NINST; k++)
+        gdSince[k] = 0.0f, gdGate[k] = 1.0f;
+}
 bool aaOn = false;
 int aaT = 0;
 Os16 aaB[NINST], aaM[2];
@@ -1978,6 +1988,7 @@ void mallet_shape(int t, float f, float pos, float ampf)
 /* a hit with its EXCITE: after the body's own strike */
 void excite(int t, float vel)
 {
+    gdSince[t] = 0.0f, gdGate[t] = 1.0f;   /* (struck: heard again) */
     const uint8_t *x = PAT->tr[t].exc;
     exc_t *e = &EXC[t];
     float hard = fm_exp2f(((float)x[EX_HARD] - 64.0f) / 32.0f);   /* 0.25 .. 4 */
@@ -2081,9 +2092,29 @@ void render_inst(int t)
             int now = a == I_KICK || (CORE_OF[a] == CORE_OF[t] && ORDER[a] < ORDER[t]);
             src[ns] = now ? ibuf[a] : prevbuf[a];
             gain[ns] = couple * SENS[t] * wtie[a][t] * own * g_lk[a] * g_lk[t];
+            if (guard && a == I_KICK && (t == I_HATS || t == I_GLITCH))
+                gain[ns] *= 0.3f;        /* (plugin: the kick's long low tail must not set the small bodies whistling) */
             pmax += gain[ns] * (now ? S[a].peak : prevpeak[a]);
             ns++;
         }
+    float gdStep = 0.0f;
+    if (guard) {                         /* not struck for its time: fade out (0.4 s), then held silent and reset */
+        static const float HOLD[NINST] = {4.0f, 3.0f, 1.0f, 1.2f, 2.0f, 4.0f, 8.0f, 8.0f};
+        float hold = HOLD[t];
+        if (step_now < 0 && hold > 2.5f)
+            hold = 2.5f;                 /* (stopped: everything is quiet within 3 s) */
+        gdSince[t] += (float)n / (float)ENG_SR;
+        if (gdSince[t] > hold) {
+            if (gdGate[t] <= 0.0f && !nev[t]) {
+                zero(&s->body, sizeof s->body);
+                for (i = 0; i < n; i++)
+                    out[i] = 0.0f, sbuf[t][i] = 0.0f;
+                s->peak = 0.0f;
+                return;
+            }
+            gdStep = 1.0f / (0.4f * (float)ENG_SR);
+        }
+    }
     /* asleep (silent a while, nothing struck, nothing pushing it): not computed at all */
     if (s->quiet >= SLEEP_BLOCKS && !nev[t] && pmax < 1e-6f && EXC[t].left <= 0.0f && EXC[t].env <= 0.0f) {
         for (i = 0; i < n; i++)
@@ -2129,6 +2160,12 @@ void render_inst(int t)
             y = 1.5f * fm_tanhf(y * (1.0f / 1.5f));
         if (fx_on)
             y = ifx_run(t, y);
+        if (guard) {
+            if (gdStep > 0.0f && gdSince[t] > 0.0f)
+                gdGate[t] = gdGate[t] > gdStep ? gdGate[t] - gdStep : 0.0f;
+            y *= gdGate[t];
+            sbuf[t][i] *= gdGate[t];
+        }
         m = fm_fabsf(y);
         if (m > pk)
             pk = m;

@@ -79,6 +79,9 @@ private:
     /* the organic parts, made once per density (ui/Organic.h) */
     const juce::Image &knobImage(int param, float r, int style);
     const juce::Image &podImage(int key, float w, float h, juce::Colour tint);
+    struct Drip { float x, y, free, len, w, period, ph; };
+    std::vector<Drip> drips;                     /* the living drips under the metal's lower edges */
+    void drawDrips(juce::Graphics &g);
     void drawPod(juce::Graphics &g, int key, juce::Rectangle<float> r, juce::Colour tint, juce::Colour light, float lit);
     void text(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, float size, juce::Colour c,
               juce::Justification j = juce::Justification::centred, bool bold = true);

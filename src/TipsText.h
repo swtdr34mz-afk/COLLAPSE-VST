@@ -16,7 +16,6 @@ static const swtd::TipText kTips[] = {
     {"SAVE", u8"Save the pattern as a file (Documents/COLLAPSE/Patterns)."},
     {"LOAD", u8"Load a pattern file into this slot."},
     {"RESET", u8"This slot back to its factory pattern."},
-    {"DAWLESS", u8"DAWLESS: the sequencer plays (with the DAW, or on its own). DAW: MIDI notes only."},
     {"STUDIO", u8"Every page of the picked instrument at once."},
     {"ZOOM", u8"Zoom this section (turn section zoom on in the ? menu)."},
     {"SOUND", u8"The instrument's body: its four knobs."},

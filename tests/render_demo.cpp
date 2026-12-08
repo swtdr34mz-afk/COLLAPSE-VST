@@ -28,6 +28,7 @@ int main(int argc, char **argv)
         c->eng_width(0.75f);   /* (the plugin's defaults: stereo, its room) */
         c->eng_hq_space(true);
         c->eng_aa(true);
+        c->eng_guard(true);
         static pattern_t p;
         factory_load(P, &p);
         plugin_voicing(&p);

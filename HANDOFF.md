@@ -27,5 +27,11 @@
 - 16x Anti-Aliasing (8.12., Tom): dsp/core/Oversample.h (4 Halfband-FIR-Stufen, ~80 dB, feste Latenz 47 Samples). Im Kern hinter eng_aa(true): jede Körper-Sättigung (drive_clip, tanh) und Master-DRIVE; im Plugin GLUE-Band und Ausgangs-Knee; Einzelausgänge werden passend verzögert, Latenz gemeldet. CRUSH bleibt absichtlich ungefiltert, Limiter am Ende ebenfalls. Test: Aliasing bei 15 kHz von -11.7 dB auf -112.5 dB; FM-1-Identität (aa aus) weiter 2.4e-7. CPU: Kern 4.3 % → 13.6 % eines Kerns (Cloud-Linux).
 - Nächstes Level, Vorschlag an Tom (wartet auf Entscheidung): (a) MEMBRANE: 2D-FDTD-Fell mit Luftkessel und Snare-Teppich-Kollision (Bilbao/Torin), als neue Kick/Snare-Körper; (b) PLATE als nichtlineare von-Kármán-Platte (Echtzeit-Gong, Bilbao et al. DAFx23); (c) modale Körper mit nichtlinearer Kopplung (Ducceschi). Empfehlung a, dann b.
 
+## 8.12. nachmittags (Toms Feedback)
+- STOP-Pfeifen: Ursache = HATS-Körper wurde vom Netz (lange Kick, Voicing-Kick-Steps) zu einem Dauerton ~7 kHz angeregt. Fix: eng_guard(true) im Kern (Körper ohne Anschlag blenden nach HOLD aus und werden zurückgesetzt; gestoppt max. 2,5 s; Kick→Hats-Kopplung ×0,3). Test: alle Patterns 3,5 s nach STOP still.
+- Gehörschutz/Ton im Prozessor (Tom hat Tinnitus, will mittig/schmierig/fett): Glocke +3 dB 420 Hz, High-Shelf -5 dB 4,5 kHz, LP 11,5 kHz, dynamische Höhenbremse >5 kHz bis -12 dB, DC-Blocker, Limiter ab -9 dBFS, Decke -3 dBFS (16x), NaN → Stille. Hats -14, Glitch -8 im Voicing.
+- DAW-Modus (G_SEQMODE) komplett entfernt; Fußzeile ohne SEQUENCER/DAWLESS-Text; STUDIO = leuchtende Zelle (Pod); SWTDR34MZ eingeprägt (echtes Logo noch offen).
+- Tropfen: nicht mehr ins Hintergrundbild gebacken, sondern Panel::drawDrips (wachsen, schnüren ab, fallen). Kanten von Knöpfen/Pods weich (Feder 1,6 px, Rand rollt ab, Steigung begrenzt).
+
 ## Wichtig
 - **Noch nichts releasen** (Tom, 8.12.2026): PR #1 bleibt Entwurf mit Label `hold`.

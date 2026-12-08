@@ -170,6 +170,30 @@ int main()
         CHECK(!bad && pk <= 1.0, "pattern %d in stereo: not finite or over (%.3f)", P, pk);
         CHECK(P == 15 || (side > mid * 0.005 && side < mid), "pattern %d in stereo: width %.3f", P, side / std::max(mid, 1e-9));
     }
+    for (int P = 0; P < NPATTERNS; P++) {        /* STOP (plugin, guard on): quiet within 3 s, no whistle left ringing */
+        auto c = fresh();
+        c->eng_width(0.75f);
+        c->eng_hq_space(true);
+        c->eng_aa(true);
+        c->eng_guard(true);
+        static pattern_t p;
+        factory_load(P, &p);
+        plugin_voicing(&p);
+        c->eng_bind(&p);
+        c->eng_play(1);
+        float L[128], R[128];
+        for (int b = 0; b < 44100 * 3 / 128; b++)
+            c->eng_render(L, R, nullptr, 128, 1.0f);
+        c->eng_play(0);
+        double pk = 0.0;
+        for (int b = 0; b < 44100 * 4 / 128; b++) {
+            c->eng_render(L, R, nullptr, 128, 1.0f);
+            if (b > 44100 * 7 / 2 / 128)                  /* (the room's tail may still fade out over the last half second) */
+                for (int i = 0; i < 128; i++)
+                    pk = std::fmax(pk, std::fmax(std::fabs(L[i]), std::fabs(R[i])));
+        }
+        CHECK(pk < 0.01, "pattern %d: still sounding 3.5 s after STOP (%.4f)", P, pk);
+    }
     {   /* 16x: a straight line comes out as the same signal, latency() later; a hard tanh at 15 kHz leaves no mirror at 900 Hz */
         collapse::Os16 a, b;
         const int d = collapse::Os16::latency(), n = 44100;

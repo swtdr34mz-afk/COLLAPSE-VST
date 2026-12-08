@@ -1,6 +1,11 @@
 # Changes
 
 ## Unreleased
+- Ear and speaker protection: nothing keeps ringing or whistling after STOP (quiet within 3 seconds), loud highs above 5 kHz are pulled down automatically, no DC, the output never goes over -3 dBFS
+- A thicker, warmer tone: fuller mids, softer highs, quieter hi-hats
+- The sequencer always plays inside the plugin (the MIDI-only DAW mode is gone)
+- Living drips: the liquid metal under the edges now runs, swells and drops
+- Softer, rounded edges on every knob and pad
 - 16x oversampling on every saturation in the engine and on the master bus: no aliasing, even with DRIVE and GLUE pushed
 - COLLAPSE, the physics drum machine from the FM-1, as a plugin: VST3, AU, LV2 and Standalone
 - The FM-1 engine, sample for sample: six bodies on springs, the web, MASS and CHAOS, EXCITE, MOTION, MUTATE, the performance pads

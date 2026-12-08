@@ -114,6 +114,13 @@ private:
     float sh[5] = {1, 0, 0, 0, 0}, shz[2][2] = {}, shelfDb = -1.0f;   /* WEIGHT's shelf */
     double shelfFs = 0.0;
     float glueEnv = 0.0f;                        /* GLUE's level follower */
+    struct Bq {                                  /* a biquad (RBJ), one channel */
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        float run(float x) { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+    };
+    Bq toneMid[2], toneHi[2], toneLp[2], hfSplit[2];   /* the tone: fat mids, soft highs */
+    float hfEnv = 0.0f, dcX[2] = {}, dcY[2] = {};
+    double toneFs = 0.0;
     collapse::Os16 osTape[2], osKnee[2];         /* GLUE's tape and the output knee at 16x */
     float busDl[16][256] = {};                   /* the instrument outs wait for those two stages */
     int busW = 0;

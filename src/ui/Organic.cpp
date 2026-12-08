@@ -194,12 +194,6 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
                 const float r = 2.0f + 10.0f * rnd() * rnd();
                 blob(a.x + (rnd() - 0.5f) * 30.0f, a.y + (rnd() - 0.5f) * 14.0f, r * 1.3f, r, 0.45f);
             }
-            if (rnd() < 0.55f) {             /* a drip: a thread, a drop at its end */
-                const float len = 8.0f + 30.0f * rnd(), x = a.x + (rnd() - 0.5f) * 20.0f, wd = 1.2f + 1.5f * rnd();
-                for (float t = 0.0f; t < len; t += 1.0f)
-                    blob(x + std::sin(t * 0.2f) * 0.6f, a.y + t, wd * (1.0f - 0.5f * t / len), 1.6f, 0.35f);
-                blob(x, a.y + len + 2.0f, wd * 1.7f, wd * 2.2f, 0.5f);
-            }
         }
     }
 
@@ -214,39 +208,7 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
         }
     });
     blurF(melt, w, h, std::max(1, (int)(2.0f * sc)));
-    /* drips of molten metal from the lower edges where it melts */
-    {
-        uint32_t s = seed * 2891336453u + 5u;
-        auto rnd = [&s] { s = s * 1664525u + 1013904223u; return (float)(s >> 8) / 16777216.0f; };
-        const int step = std::max(2, (int)(13.0f * sc));
-        for (int x = step; x < w - step; x += step)
-            for (int y = 2; y < h - 4; ++y) {
-                const size_t i = (size_t)(y * w + x), below = (size_t)((y + 3) * w + x);
-                if (!(body[i] > 0.5f && body[below] < 0.5f) || melt[(size_t)((y - 2) * w + x)] < 0.35f || rnd() > 0.35f)
-                    continue;
-                const float len = (5.0f + 26.0f * rnd() * rnd()) * sc, wd = (3.0f + 3.5f * rnd()) * sc;
-                for (float t = 0.0f; t < len; t += 1.0f) {   /* a thread thinning, a drop at its end */
-                    const float tt = t / len, bulb = std::max(0.0f, 1.0f - std::abs(t - (len - wd * 1.2f)) / (wd * 1.3f));
-                    const float rad = wd * (1.0f - 0.6f * std::sqrt(tt)) * (tt < 0.15f ? 1.0f + (0.15f - tt) * 4.0f : 1.0f) + bulb * wd * 0.9f;
-                    const int yy = y + (int)t;
-                    for (int xx = x - (int)rad - 1; xx <= x + (int)rad + 1; ++xx) {
-                        if (xx < 0 || xx >= w || yy >= h)
-                            continue;
-                        const float d = std::abs((float)(xx - x)) / std::max(0.5f, rad);
-                        if (d < 1.0f) {
-                            const size_t k = (size_t)(yy * w + xx);
-                            if (keep[k] > 0.05f)
-                                continue;
-                            melt[k] = std::max(melt[k], 1.0f);
-                            slime[k] = std::max(slime[k], 0.0f);
-                            body[k] = std::max(body[k], 1.0f - d * d);   /* (it is metal now: lit as the body) */
-                            bodyB[k] = std::max(bodyB[k], 0.6f * std::sqrt(1.0f - d * d));
-                        }
-                    }
-                }
-                y += (int)len;
-            }
-    }
+    /* (the drips are alive: the panel draws them moving, Panel::drawDrips) */
 
     /* the height: shapes, ribs, wells, the skin (wrinkled, pitted, dented; flowing where it melts), the slime */
     std::vector<float> H((size_t)(w * h));
@@ -348,13 +310,14 @@ juce::Image knob(float r, int style, uint32_t seed, float sc)
                                    + elong * std::cos(2.0f * th + ph2) - lobeA * 0.5f - elong * 0.3f);
             const float d = std::sqrt(dx * dx + dy * dy), q = d / rr;
             const size_t i = (size_t)(y * n + x);
-            A[i] = std::clamp((rr - d) + 0.5f, 0.0f, 1.0f);
+            A[i] = std::clamp((rr - d) / (1.6f * sc) + 0.5f, 0.0f, 1.0f);   /* (a soft edge, not a cut one) */
             if (q >= 1.0f)
                 continue;
             const float u = dx / rp * 30.0f, v = dy / rp * 30.0f;
             float ridge = 1.0f - std::fabs(2.0f * fbm(u * 0.07f + 3.0f * fbm(u * 0.03f, v * 0.03f, 2, seed + 7), v * 0.07f, 3, seed + 3) - 1.0f);
             ridge = std::pow(ridge, 6.0f);
             float h = std::sqrt(1.0f - q * q) * rp * 0.55f;
+            h *= smooth(1.0f, 0.86f, q) * 0.35f + 0.65f;   /* (the rim rolls over, a rounded lip, no knife edge) */
             if (style == 0) {                    /* a seed pod: furrows from the crown down, veins over it */
                 const float fur = std::pow(std::fabs(std::sin(th * 6.0f + 1.6f * fbm(q * 2.0f, th * 0.5f, 2, seed))), 0.5f);
                 h += rp * (0.05f * fur * std::min(1.0f, q * 1.6f) + 0.025f * ridge);
@@ -389,6 +352,11 @@ juce::Image knob(float r, int style, uint32_t seed, float sc)
             }
             auto at = [&](int xx, int yy) { return H[(size_t)(std::clamp(yy, 0, n - 1) * n + std::clamp(xx, 0, n - 1))]; };
             float nx = -(at(x + 1, y) - at(x - 1, y)) * 0.5f, ny = -(at(x, y + 1) - at(x, y - 1)) * 0.5f, nz = 1.0f;
+            {   /* (the slope at the rim held, so the edge turns away gently instead of flashing) */
+                const float gl = std::sqrt(nx * nx + ny * ny), cap = 1.4f;
+                if (gl > cap)
+                    nx *= cap / gl, ny *= cap / gl;
+            }
             norm3(nx, ny, nz);
             float ar, ag, ab, emis = 0.0f;
             if (style == 0) {                    /* its stuff: bone, chitin, jelly, corroded metal */
@@ -410,6 +378,10 @@ juce::Image knob(float r, int style, uint32_t seed, float sc)
             lightPixel(ar, ag, ab, nx, ny, nz, 900.0f, 300.0f, style == 0 ? 45.0f : 160.0f, style == 0 ? 2.2f : 1.7f, 0.0f, ao,
                        style == 0 ? 0.9f : 1.1f);
             ag += emis * 0.9f, ab += emis * 0.85f, ar += emis * 0.15f;
+            {   /* the underside of the rim, turning away into its own shadow */
+                const float q2 = std::sqrt(dx * dx + dy * dy) / rp, k = 0.62f + 0.38f * smooth(1.04f, 0.86f, q2);
+                ar *= k, ag *= k, ab *= k;
+            }
             const juce::Colour pc(to8(ar), to8(ag), to8(ab));
             bd.setPixelColour(x, y, juce::Colours::black.withAlpha(sa).interpolatedWith(pc, A[i]));
         }
@@ -448,11 +420,11 @@ juce::Image pod(float wu, float hu, uint32_t seed, float sc, juce::Colour tint)
                 bd.setPixelColour(x, y, juce::Colours::black.withAlpha(sa));
                 continue;
             }
-            const float cov = std::clamp((1.0f - d) * rad + 0.5f, 0.0f, 1.0f), q = std::min(d, 1.0f);
+            const float cov = std::clamp((1.0f - d) * rad / (1.6f * sc) + 0.5f, 0.0f, 1.0f), q = std::min(d, 1.0f);
             float vein = 1.0f - std::fabs(2.0f * fbm(u * veinF + 2.0f * fbm(u * 0.05f, v * 0.05f, 2, seed + 5), v * veinF, 3, seed + 9) - 1.0f);
             vein = std::pow(vein, 7.0f);
             /* the dome's slope */
-            const float s = q / std::sqrt(std::max(0.02f, 1.0f - q * q));
+            const float s = std::min(1.3f, q / std::sqrt(std::max(0.02f, 1.0f - q * q)));   /* (a rounded rim, not a cut one) */
             const float l = std::max(1e-3f, std::sqrt(ax * ax + dy * dy));
             float nx = (ax / l) * (dx < 0 ? -1.0f : 1.0f) * s * 0.8f, ny = (dy / l) * s * 0.8f, nz = 1.0f;
             nx += vein * 0.12f;
@@ -460,6 +432,10 @@ juce::Image pod(float wu, float hu, uint32_t seed, float sc, juce::Colour tint)
             float r = tint.getFloatRed() * 0.28f + 0.02f, g = tint.getFloatGreen() * 0.28f + 0.03f, b = tint.getFloatBlue() * 0.28f + 0.03f;
             r *= 1.0f - 0.6f * vein, g *= 1.0f - 0.6f * vein, b *= 1.0f - 0.6f * vein;
             lightPixel(r, g, b, nx, ny, nz, 0.0f, 0.0f, 150.0f, 1.5f, 0.0f, 1.0f, 0.7f);
+            {
+                const float k = 0.6f + 0.4f * smooth(1.0f, 0.84f, q);   /* (the rim turns under, into shadow) */
+                r *= k, g *= k, b *= k;
+            }
             /* the middle lets the light under it through: less opaque there, the veins and the rim opaque */
             const float a = std::clamp(0.42f + 0.55f * q * q + 0.5f * vein, 0.0f, 1.0f);
             const juce::Colour pc = juce::Colour(to8(r), to8(g), to8(b)).withAlpha(a);

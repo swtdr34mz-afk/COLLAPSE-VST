@@ -300,6 +300,8 @@ void plugin_voicing(pattern_t *p)
     track_t &k = p->tr[I_KICK], &b = p->tr[I_BASS];
     up(k.level, 10);
     up(b.level, 8);
+    up(p->tr[I_HATS].level, -14);                /* (the highs back: the body of the beat first) */
+    up(p->tr[I_GLITCH].level, -8);
     up(k.p[0], -8);                              /* TUNE: lower */
     up(k.p[2], 10);                              /* DECAY: longer */
     if (k.fx[FX_CHAOS] > 30)                     /* (fewer bounces on the kick) */

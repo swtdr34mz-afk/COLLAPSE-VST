@@ -10,7 +10,7 @@ static const char *const TP_ID[NTP] = {"k1", "k2", "k3", "k4", "fm", "grain", "f
                                        "bounce", "rate", "depth", "shape", "target", "level", "len", "link"};
 static const char *const GP_ID[NGP] = {"mass", "chaos", "bpm", "swing", "drift", "drive", "space", "pitch", "glitch",
                                        "tension", "damp", "reach", "erode", "morph", "entangle", "ripple", "volume",
-                                       "seqmode", "weight", "width", "glue"};
+                                       "weight", "width", "glue"};
 
 static juce::String paramId(int p)
 {
@@ -43,8 +43,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout CollapseProcessor::createLay
             r = {60.0f, 187.0f, 1.0f};
         else if (g == G_VOLUME)
             r = {0.0f, 2.0f, 0.0f, 0.5f}, d = 1.0f;
-        else if (g == G_SEQMODE)
-            r = {0.0f, 1.0f, 1.0f}, d = 0.0f;
         else if (g == G_WEIGHT || g == G_WIDTH)
             d = 64.0f;
         else if (g == G_GLUE)
@@ -77,7 +75,8 @@ CollapseProcessor::CollapseProcessor()
     core = std::make_unique<Core>();
     core->eng_init();
     core->eng_hq_space(true);
-    core->eng_aa(true);                          /* (every saturation at 16x: no aliasing) */                    /* (the plugin's room: dense, dark, wide) */
+    core->eng_aa(true);
+    core->eng_guard(true);                       /* (nothing rings or whistles on its own; quiet within 3 s of STOP) */                          /* (every saturation at 16x: no aliasing) */                    /* (the plugin's room: dense, dark, wide) */
     live[0] = slots[0];
     core->eng_bind(&live[0]);
     for (auto &b : blk)
@@ -352,8 +351,7 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
             core->eng_mute(t, (int)((mu >> t) & 1u));
     }
 
-    /* the transport: the host's while it plays (DAWLESS), else the panel's PLAY; DAW: no sequencer */
-    const bool dawMode = vals[(size_t)gp(G_SEQMODE)] > 0.5f;
+    /* the transport: the host's while it plays, else the panel's PLAY (the sequencer always plays: no MIDI-only mode) */
     bool hp = false;
     double ppq = 0.0, bpm = 120.0;
     if (auto *ph = getPlayHead())
@@ -366,7 +364,7 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         }
     hostPlaying = hp;
     const double p0 = pos;
-    if (!dawMode && hp) {
+    if (hp) {
         core->eng_host(1, (float)bpm);
         /* the sixteenths in this block (odd ones late by the swing, as the engine's own clock has it) */
         const double dq = bpm / 60.0 / fs, q1 = ppq + dq * N;
@@ -381,14 +379,12 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         bpmNow = (float)bpm;
     } else {
         core->eng_host(0, 0.0f);
-        const bool ip = !dawMode && internalPlay.load();
+        const bool ip = internalPlay.load();
         if (ip != wasInternal)
             core->eng_play(ip ? 1 : 0);
         wasInternal = ip;
         bpmNow = vals[(size_t)gp(G_BPM)];
     }
-    if (dawMode && wasHostPlaying != hp)
-        core->eng_play(0);
     wasHostPlaying = hp;
 
     /* MIDI in, the panel's hits */
@@ -460,8 +456,55 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         const float y = sh[0] * x + z[0];
         z[0] = sh[1] * x - sh[3] * y + z[1];
         z[1] = sh[2] * x - sh[4] * y;
-        return osKnee[ch].run(y, [](float v) {   /* (a soft knee: warm, never over; at 16x) */
-            return std::abs(v) < 0.7f ? v : (v > 0 ? 1.0f : -1.0f) * (0.7f + 0.3f * collapse::osTanh((std::abs(v) - 0.7f) / 0.3f));
+        return y;
+    };
+    if (toneFs != fs) {                          /* the tone: thick mids, soft highs (kind to ears) */
+        toneFs = fs;
+        auto design = [fs](Bq &q, int type, double f, double Q, double db) {
+            const double A = std::pow(10.0, db / 40.0), w = 2.0 * juce::MathConstants<double>::pi * f / fs;
+            const double cs = std::cos(w), al = std::sin(w) / (2.0 * Q);
+            double b0, b1, b2, a0, a1, a2;
+            if (type == 0) {                     /* bell */
+                b0 = 1 + al * A, b1 = -2 * cs, b2 = 1 - al * A, a0 = 1 + al / A, a1 = -2 * cs, a2 = 1 - al / A;
+            } else if (type == 1) {              /* high shelf */
+                const double sa = 2 * std::sqrt(A) * al;
+                b0 = A * ((A + 1) + (A - 1) * cs + sa), b1 = -2 * A * ((A - 1) + (A + 1) * cs), b2 = A * ((A + 1) + (A - 1) * cs - sa);
+                a0 = (A + 1) - (A - 1) * cs + sa, a1 = 2 * ((A - 1) - (A + 1) * cs), a2 = (A + 1) - (A - 1) * cs - sa;
+            } else if (type == 2) {              /* low-pass */
+                b0 = (1 - cs) / 2, b1 = 1 - cs, b2 = (1 - cs) / 2, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
+            } else {                             /* high-pass */
+                b0 = (1 + cs) / 2, b1 = -(1 + cs), b2 = (1 + cs) / 2, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
+            }
+            q.b0 = (float)(b0 / a0), q.b1 = (float)(b1 / a0), q.b2 = (float)(b2 / a0), q.a1 = (float)(a1 / a0), q.a2 = (float)(a2 / a0);
+        };
+        for (int c = 0; c < 2; ++c) {
+            design(toneMid[c], 0, 420.0, 0.6, 3.0);
+            design(toneHi[c], 1, 4500.0, 0.6, -5.0);
+            design(toneLp[c], 2, juce::jmin(11500.0, fs * 0.45), 0.6, 0.0);
+            design(hfSplit[c], 3, 5000.0, 0.7, 0.0);
+        }
+    }
+    /* the ears' guard: highs over 5 kHz pulled down when they get loud (up to 12 dB), no DC, never over -3 dBFS */
+    const float hfAtt = 1.0f - std::exp(-1.0f / (0.004f * (float)fs)), hfRel = 1.0f - std::exp(-1.0f / (0.25f * (float)fs));
+    const float hfThr = 0.03f, dcK = 1.0f - (float)(2.0 * juce::MathConstants<double>::pi * 12.0 / fs);
+    auto ears = [&](float &l, float &r) {
+        l = toneLp[0].run(toneHi[0].run(toneMid[0].run(l)));
+        r = toneLp[1].run(toneHi[1].run(toneMid[1].run(r)));
+        const float hl = hfSplit[0].run(l), hr = hfSplit[1].run(r);
+        const float pk = juce::jmax(std::abs(hl), std::abs(hr));
+        hfEnv += (pk - hfEnv) * (pk > hfEnv ? hfAtt : hfRel);
+        if (hfEnv > hfThr) {
+            const float cut = juce::jmax(0.25f, std::pow(hfThr / hfEnv, 0.6f)) - 1.0f;   /* (the highs alone, down) */
+            l += hl * cut, r += hr * cut;
+        }
+        dcY[0] = l - dcX[0] + dcK * dcY[0], dcX[0] = l, l = dcY[0];
+        dcY[1] = r - dcX[1] + dcK * dcY[1], dcX[1] = r, r = dcY[1];
+    };
+    auto limit = [this](int ch, float x) {       /* (soft from -9 dBFS, never over -3 dBFS; at 16x) */
+        if (!std::isfinite(x))
+            return 0.0f;
+        return osKnee[ch].run(x, [](float v) {
+            return std::abs(v) < 0.35f ? v : (v > 0 ? 1.0f : -1.0f) * (0.35f + 0.355f * collapse::osTanh((std::abs(v) - 0.35f) / 0.355f));
         });
     };
     auto main = getBusBuffer(buffer, false, 0);
@@ -469,7 +512,18 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         const double q = p0 + r * i;
         float l = rs.read(0, q), rr = rs.read(1, q);
         glueIt(l, rr);
-        const float L = weight(0, l) * vol, R = weight(1, rr) * vol;
+        l = weight(0, l), rr = weight(1, rr);
+        ears(l, rr);
+        if (!std::isfinite(l) || !std::isfinite(rr)) {   /* a broken number: silence, and the tone starts clean */
+            l = rr = 0.0f;
+            for (auto *f : {toneMid, toneHi, toneLp, hfSplit})
+                for (int c = 0; c < 2; ++c)
+                    f[c].z1 = f[c].z2 = 0.0f;
+            for (auto &z : shz)
+                z[0] = z[1] = 0.0f;
+            hfEnv = dcX[0] = dcX[1] = dcY[0] = dcY[1] = glueEnv = 0.0f;
+        }
+        const float L = limit(0, l * vol), R = limit(1, rr * vol);
         if (main.getNumChannels() >= 2) {
             main.setSample(0, i, L);
             main.setSample(1, i, R);

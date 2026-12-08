@@ -187,8 +187,7 @@ std::vector<Panel::Button> Panel::buttons() const
     b.push_back({B_SAVE, R(pw.getX() + 40, pw.getY() + 52, 90, 24), false});
     b.push_back({B_LOAD, R(pw.getX() + 135, pw.getY() + 52, 90, 24), false});
     b.push_back({B_RESET, R(pw.getX() + 230, pw.getY() + 52, 90, 24), false});
-    b.push_back({B_MODE, R(SEQ.getX() + 300, SEQ.getY() + 192, 200, 26), false});
-    b.push_back({B_STUDIO, R(SEQ.getX() + 520, SEQ.getY() + 192, 120, 26), false});
+    b.push_back({B_STUDIO, R(SEQ.getX() + 548, SEQ.getY() + 191, 64, 28), false});
     b.push_back({B_ZLENS, R(LX - 70, LY - LCD_R - 14, 160, 20), false});
     b.push_back({B_ZPOD, R(POD.getX() + 40, POD.getY() + 84, 420, 26), false});
     b.push_back({B_ZSEQ, R(SEQ.getX() + 60, SEQ.getY() + 192, 200, 26), false});
@@ -317,8 +316,98 @@ void Panel::paint(juce::Graphics &g)
     }
 }
 
+void Panel::drawDrips(juce::Graphics &g)
+{
+    if (drips.empty()) {                         /* where it drips: under the lower edges of the metal, where there is room */
+        const juce::Path *shapes[] = {&look->seqPath, &look->podPath, &look->lensBody, &look->clusterPath, &look->armPath};
+        auto inside = [&](float x, float y) {
+            for (auto *p : shapes)
+                if (p->contains(x, y))
+                    return true;
+            return false;
+        };
+        uint32_t s = 0x5eed1234u;
+        auto rnd = [&s] { s = s * 1664525u + 1013904223u; return (float)(s >> 8) / 16777216.0f; };
+        for (auto *p : shapes) {
+            const R b = p->getBounds();
+            for (float x = b.getX() + 18.0f; x < b.getRight() - 18.0f; x += 24.0f + 40.0f * rnd()) {
+                if (rnd() < 0.45f)
+                    continue;
+                float y = -1.0f;
+                for (float yy = b.getBottom(); yy > b.getY(); yy -= 0.5f)
+                    if (p->contains(x, yy)) { y = yy; break; }
+                if (y < 0.0f)
+                    continue;
+                float fr = 0.0f;
+                while (fr < 120.0f && y + fr + 1.0f < H && !inside(x, y + fr + 1.0f))
+                    fr += 1.0f;
+                if (y + fr + 1.0f >= H)
+                    fr = 120.0f;                 /* (off the bottom: it falls out of sight) */
+                if (fr < 16.0f)
+                    continue;
+                Drip d;
+                d.x = x, d.y = y - 0.5f, d.free = fr;
+                d.w = 3.6f + 3.2f * rnd();
+                d.len = juce::jmin(fr * 0.5f, 5.0f + 12.0f * rnd());
+                d.period = 4.0f + 9.0f * rnd();
+                d.ph = rnd();
+                drips.push_back(d);
+            }
+        }
+    }
+    const juce::Colour dark(0xff0a1410), mid(0xff35524a), lite(0xff9cc7b4);
+    for (const auto &d : drips) {
+        const float ph = std::fmod(tsec / d.period + d.ph, 1.0f);
+        const float grow = ph < 0.74f ? 1.0f - std::pow(1.0f - ph / 0.74f, 2.2f) : 1.0f;
+        const float pinch = juce::jlimit(0.0f, 1.0f, (ph - 0.70f) / 0.08f);          /* the neck thins, then lets go */
+        const float back = juce::jlimit(0.0f, 1.0f, (ph - 0.78f) / 0.16f);           /* what stays creeps back up */
+        const float sway = 0.5f * std::sin(tsec * 0.9f + d.ph * 20.0f);
+        const float L = d.len * (0.22f + 0.78f * grow) * (1.0f - 0.7f * back * back * (3.0f - 2.0f * back));
+        const float rb = d.w * (0.6f + 0.7f * grow) * (ph < 0.78f ? 1.0f : 0.55f + 0.45f * (1.0f - back));
+        const float top = d.w * 1.7f, neck = d.w * 0.62f * (1.0f - 0.8f * pinch) + 0.2f;
+        juce::ColourGradient gr(dark, d.x - top, 0.0f, dark, d.x + top, 0.0f, false);
+        gr.addColour(0.32, mid);
+        gr.addColour(0.42, lite);
+        gr.addColour(0.62, mid);
+        const float bx = d.x + sway, by = d.y + L;
+        juce::Path p;                            /* the hanging part: a meniscus at the edge, a neck, the bulb */
+        p.startNewSubPath(d.x - top, d.y - 1.5f);
+        p.cubicTo(d.x - top * 0.35f, d.y - 0.5f, d.x - neck, d.y + L * 0.25f, bx - neck, by - rb * 0.6f);
+        p.cubicTo(bx - rb * 1.05f, by - rb * 0.2f, bx - rb * 1.0f, by + rb * 0.95f, bx, by + rb * 1.05f);
+        p.cubicTo(bx + rb * 1.0f, by + rb * 0.95f, bx + rb * 1.05f, by - rb * 0.2f, bx + neck, by - rb * 0.6f);
+        p.cubicTo(d.x + neck, d.y + L * 0.25f, d.x + top * 0.35f, d.y - 0.5f, d.x + top, d.y - 1.5f);
+        p.closeSubPath();
+        g.setGradientFill(gr);
+        g.fillPath(p);
+        g.setColour(lite.withAlpha(0.55f));      /* the lamp in it */
+        g.fillEllipse(bx - rb * 0.45f, by - rb * 0.15f, rb * 0.42f, rb * 0.55f);
+        g.setColour(col::teal.withAlpha(0.10f + 0.08f * grow));   /* (a little of the green inside, through it) */
+        g.fillEllipse(bx - rb * 0.6f, by + rb * 0.1f, rb * 1.2f, rb * 0.8f);
+        if (ph >= 0.78f) {                       /* the drop: falls, stretched by its speed, gone before it lands */
+            const float tf = (ph - 0.78f) * d.period, fall = 0.5f * 700.0f * tf * tf;
+            const float r0 = d.w * 1.05f, sp = juce::jmin(1.6f, 1.0f + tf * 2.0f);
+            const float y = d.y + d.len + fall, fade = juce::jlimit(0.0f, 1.0f, (d.free - (y - d.y) - r0) / 8.0f);
+            if (fade > 0.0f && y < H + 10.0f) {
+                juce::ColourGradient dg(dark.withAlpha(fade), bx - r0, 0.0f, dark.withAlpha(fade), bx + r0, 0.0f, false);
+                dg.addColour(0.4, lite.withAlpha(fade));
+                dg.addColour(0.65, mid.withAlpha(fade));
+                g.setGradientFill(dg);
+                juce::Path dp;                   /* a falling drop: round below, pointed above */
+                dp.startNewSubPath(bx, y - r0 * sp * 1.6f);
+                dp.cubicTo(bx + r0 * 0.3f, y - r0 * sp * 0.9f, bx + r0, y - r0 * 0.3f, bx + r0, y + r0 * 0.2f);
+                dp.cubicTo(bx + r0, y + r0 * 1.05f, bx - r0, y + r0 * 1.05f, bx - r0, y + r0 * 0.2f);
+                dp.cubicTo(bx - r0, y - r0 * 0.3f, bx - r0 * 0.3f, y - r0 * sp * 0.9f, bx, y - r0 * sp * 1.6f);
+                g.fillPath(dp);
+                g.setColour(lite.withAlpha(0.5f * fade));
+                g.fillEllipse(bx - r0 * 0.45f, y - r0 * 0.2f, r0 * 0.4f, r0 * 0.5f);
+            }
+        }
+    }
+}
+
 void Panel::drawDynamic(juce::Graphics &g)
 {
+    drawDrips(g);
     /* the veins: light running along them, brighter when the web moves */
     {
         const float e = juce::jlimit(0.0f, 1.0f, energySm);
@@ -454,9 +543,8 @@ void Panel::drawLens(juce::Graphics &g)
     text(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), R(LX - 120, LY - 142, 250, 28), 22,
          col::ink);
     const bool host = proc.hostPlaying.load();
-    const bool daw = proc.value(gp(G_SEQMODE)) > 0.5f;
     juce::String clock = juce::String(juce::roundToInt(proc.bpmNow.load())) + " BPM  ";
-    clock += daw ? "DAW: MIDI ONLY" : host ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
+    clock += host ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
     if (proc.nextPending.load())
         clock += "  > NEXT";
     text(g, clock, R(LX - 110, LY - 114, 230, 20), 14, col::ink.withAlpha(0.85f));
@@ -675,14 +763,24 @@ void Panel::drawSeq(juce::Graphics &g)
             text(g, PADS_SHORT[16 + i], r.reduced(2, 0), 9.5f, on ? juce::Colours::black : col::amber);
         }
     }
-    /* the foot: the section's name, the sequencer's mode, STUDIO, the maker */
-    const bool daw = proc.value(gp(G_SEQMODE)) > 0.5f;
-    text(g, "SEQUENCER", R(SEQ.getX() + 60, SEQ.getY() + 194, 200, 22), 13,
-         swtd::HelpSettings::zoom() ? col::teal : col::label, juce::Justification::centredLeft);
-    text(g, juce::String(daw ? "DAWLESS  |  [DAW]" : "[DAWLESS]  |  DAW"), R(SEQ.getX() + 300, SEQ.getY() + 194, 200, 22), 13,
-         col::ink);
-    text(g, studio ? "[STUDIO]" : "STUDIO", R(SEQ.getX() + 520, SEQ.getY() + 194, 120, 22), 13, studio ? col::amber : col::ink);
-    text(g, "SWTDR34MZ", R(SEQ.getRight() - 260, SEQ.getY() + 194, 180, 22), 13, col::labelDim, juce::Justification::centredRight);
+    /* the foot: STUDIO (a living cell, lit when on, no words) and the maker's mark pressed into the metal */
+    {
+        const R r(SEQ.getX() + 548, SEQ.getY() + 191, 64, 28);
+        drawPod(g, studio ? 9101 : 9100, r, studio ? col::amber : col::tealDim, col::amber, studio ? 0.5f : 0.0f);
+        for (int k = 0; k < 9; ++k) {            /* nine cells: every page at once */
+            const float a = (float)k * 2.39996f, d = 2.2f * std::sqrt((float)k + 0.5f);
+            const float x = r.getCentreX() + std::cos(a) * d * 1.5f, y = r.getCentreY() + std::sin(a) * d;
+            const float pu = 0.5f + 0.5f * std::sin(tsec * 2.1f + (float)k * 0.9f);
+            g.setColour((studio ? col::amber : col::teal).withAlpha(studio ? 0.55f + 0.4f * pu : 0.18f + 0.12f * pu));
+            g.fillEllipse(x - 1.7f, y - 1.7f, 3.4f, 3.4f);
+        }
+    }
+    {
+        const R r(SEQ.getRight() - 260, SEQ.getY() + 194, 180, 22);
+        text(g, "SWTDR34MZ", r.translated(0.0f, 1.0f), 13, juce::Colour(0xff050806).withAlpha(0.75f), juce::Justification::centredRight);
+        text(g, "SWTDR34MZ", r.translated(0.0f, -0.6f), 13, juce::Colour(0xffa7b5a2).withAlpha(0.22f), juce::Justification::centredRight);
+        text(g, "SWTDR34MZ", r, 13, juce::Colour(0xff26302a), juce::Justification::centredRight);
+    }
 }
 
 const juce::Image &Panel::knobImage(int param, float r, int style)
@@ -966,12 +1064,7 @@ void Panel::press(int b, const juce::MouseEvent &e)
         loadDialog();
     else if (b == B_RESET)
         proc.resetSlot();
-    else if (b == B_MODE) {
-        auto *prm = proc.param(gp(G_SEQMODE));
-        prm->beginChangeGesture();
-        prm->setValueNotifyingHost(prm->getValue() > 0.5f ? 0.0f : 1.0f);
-        prm->endChangeGesture();
-    } else if (b == B_STUDIO)
+    else if (b == B_STUDIO)
         studio = !studio;
     else if (zoomOn && (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ)) {
         const int s = b == B_ZLENS ? S_LENS : b == B_ZPOD ? S_POD : S_SEQ;
@@ -1073,7 +1166,6 @@ swtd::Found Panel::find(juce::Point<int> p)
     else if (b == B_SAVE) f.label = "SAVE";
     else if (b == B_LOAD) f.label = "LOAD";
     else if (b == B_RESET) f.label = "RESET";
-    else if (b == B_MODE) f.label = "DAWLESS";
     else if (b == B_STUDIO) f.label = "STUDIO";
     else if (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ) f.label = "ZOOM";
     return f;
