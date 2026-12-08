@@ -32,6 +32,34 @@ static juce::Colour instColour(int t)
                         (juce::uint8)((c & 31) * 255 / 31));
 }
 
+/* every knob breathes its own way: 0 breathing, 1 a heartbeat, 2 a flicker, 3 a light that circles it; 0..1 now */
+static float pulse(int param, float t, int &mode, float &orbit)
+{
+    const uint32_t s = (uint32_t)param * 2654435761u + 0x9E37u;
+    mode = (int)((s >> 3) % 4u);
+    const float f = 0.22f + (float)((s >> 7) % 100u) / 100.0f * 1.0f, ph = (float)((s >> 13) % 628u) / 100.0f;
+    orbit = t * f * 6.283f + ph;
+    switch (mode) {
+    case 0: return 0.5f + 0.5f * std::sin(6.283f * f * t + ph);
+    case 1: {
+        const float x = f * t + ph - std::floor(f * t + ph);
+        return 0.25f + std::exp(-std::pow((x - 0.1f) / 0.03f, 2.0f)) + 0.6f * std::exp(-std::pow((x - 0.24f) / 0.035f, 2.0f));
+    }
+    case 2: {
+        const float n = organic::vnoise(t * 7.0f * f, ph * 13.0f, s);
+        return 0.3f + 0.7f * n * n;
+    }
+    default: return 0.65f;
+    }
+}
+/* an eye's gaze: held, then a quick jump elsewhere (a saccade) */
+static juce::Point<float> gaze(int param, float t, float r)
+{
+    const uint32_t s = (uint32_t)param * 2246822519u + 3u;
+    const float ph = (float)(s % 997u) * 0.01f, k = std::floor(t * 0.9f + ph);
+    return {(organic::vnoise(k * 3.1f, ph, s) - 0.5f) * r * 0.16f, (organic::vnoise(k * 3.1f, ph + 7.0f, s) - 0.5f) * r * 0.16f};
+}
+
 /* the params of a tab, for the picked instrument (-1: none) */
 static std::array<int, 4> tabParams(int tab, int t)
 {
@@ -57,6 +85,9 @@ static juce::String shortName(int p)
 
 Panel::Panel(CollapseProcessor &p) : proc(p)
 {
+    lensD = std::make_unique<BioDisplay>(R(LX - LCD_R + 4, LY - LCD_R + 4, (LCD_R - 4) * 2, (LCD_R - 4) * 2), 1.7f, true, 11u);
+    tabsD = std::make_unique<BioDisplay>(R(POD.getX() + 44, POD.getY() + 27, POD.getWidth() - 88, 40), 1.35f, false, 23u);
+    patD = std::make_unique<BioDisplay>(R(SEQ.getRight() - 396, SEQ.getY() + 30, 352, 74), 1.4f, false, 37u);
     setOpaque(true);
     setWantsKeyboardFocus(false);
     startTimerHz(30);
@@ -278,7 +309,10 @@ void Panel::drawDynamic(juce::Graphics &g)
         }
     }
     drawTransport(g);
-    drawLens(g);
+    lensD->update(partsMade, tsec, [this](juce::Graphics &gg) { drawLens(gg); });
+    lensD->draw(g);
+    text(g, "SPRING WEB", R(LX - 80, LY - LR + 28, 160, 18), 13,
+         swtd::HelpSettings::zoom() ? col::teal : col::label.withAlpha(0.8f));
     drawPod(g);
     drawSeq(g);
     for (const auto &k : knobs())
@@ -382,11 +416,11 @@ void Panel::drawLens(juce::Graphics &g)
             g.setColour(col::amber);
             g.drawEllipse(n[t].x - 15, n[t].y - 15, 30, 30, 2.0f);
         }
-        text(g, INST[t].tag, R(n[t].x - 30, n[t].y + 9, 60, 12), 10, col::ink.withAlpha(0.75f));
+        text(g, INST[t].tag, R(n[t].x - 30, n[t].y + 10, 60, 14), 12, col::ink.withAlpha(0.8f));
     }
     /* the words: the pattern, the clock, the knob last moved (its sweetspot big, as the FM-1 shows it) */
     const int slot = proc.getCurrentProgram();
-    text(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), R(LX - 150, LY - 160, 300, 24), 19,
+    text(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), R(LX - 160, LY - 164, 320, 28), 23,
          col::ink);
     const bool host = proc.hostPlaying.load();
     const bool daw = proc.value(gp(G_SEQMODE)) > 0.5f;
@@ -394,7 +428,7 @@ void Panel::drawLens(juce::Graphics &g)
     clock += daw ? "DAW: MIDI ONLY" : host ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
     if (proc.nextPending.load())
         clock += "  > NEXT";
-    text(g, clock, R(LX - 150, LY - 134, 300, 16), 12, col::ink.withAlpha(0.8f));
+    text(g, clock, R(LX - 160, LY - 134, 320, 20), 15, col::ink.withAlpha(0.85f));
     juce::String big, small;
     if (lastTouched >= 0 && juce::Time::getMillisecondCounter() - touchedAt < 2500) {
         big = valueText(lastTouched, proc.value(lastTouched));
@@ -403,10 +437,9 @@ void Panel::drawLens(juce::Graphics &g)
         big = valueText(gp(G_MASS), proc.value(gp(G_MASS))) + " " + DOT + " " + valueText(gp(G_CHAOS), proc.value(gp(G_CHAOS)));
         small = "MASS " + DOT + " CHAOS";
     }
-    text(g, big, R(LX - 160, LY + 112, 320, 30), 26, col::ink);
-    text(g, small, R(LX - 150, LY + 142, 300, 16), 12, col::ink.withAlpha(0.7f));
-    text(g, "SPRING WEB", R(LX - 80, LY - LR + 28, 160, 18), 13,
-         swtd::HelpSettings::zoom() ? col::teal : col::label.withAlpha(0.8f));
+    text(g, big, R(LX - 165, LY + 108, 330, 32), 28, col::ink);
+    text(g, small, R(LX - 150, LY + 142, 300, 20), 14, col::ink.withAlpha(0.8f));
+
 }
 
 void Panel::drawKnob(juce::Graphics &g, const Knob &k)
@@ -422,8 +455,16 @@ void Panel::drawKnob(juce::Graphics &g, const Knob &k)
         juce::Path arc;
         arc.addCentredArc(c.x, c.y, r + 7, r + 7, 0.0f, a0, a, true);
         const bool hot = k.param >= gp(G_ERODE) && k.param <= gp(G_RIPPLE);
-        const auto lc = hot ? col::amber : col::teal;
-        g.setColour(lc.withAlpha(0.25f));
+        int mode;
+        float orb;
+        const float pl = juce::jlimit(0.0f, 1.0f, pulse(k.param, tsec, mode, orb));
+        const auto lc = (hot ? col::amber : col::teal).withMultipliedAlpha(0.45f + 0.55f * pl);
+        if (mode == 3) {                         /* a light circling it */
+            const P o(c.x + std::sin(orb) * (r + 7), c.y - std::cos(orb) * (r + 7));
+            g.setColour(lc.withAlpha(0.9f));
+            g.fillEllipse(o.x - 2.5f, o.y - 2.5f, 5.0f, 5.0f);
+        }
+        g.setColour(lc.withMultipliedAlpha(0.25f));
         g.strokePath(arc, juce::PathStrokeType(r > 30 ? 8.0f : 5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour(lc);
         g.strokePath(arc, juce::PathStrokeType(r > 30 ? 3.0f : 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -444,10 +485,19 @@ void Panel::drawKnob(juce::Graphics &g, const Knob &k)
                                    c.y - std::cos(a) * d * 0.88f);
         g.setColour(juce::Colour(0xff030506).withAlpha(0.9f));
         g.drawLine(ln, juce::jmax(3.0f, r * 0.1f));
-        g.setColour(col::ink);                   /* a slit of light in the furrow */
+        int mode;
+        float orb;
+        const float pl = juce::jlimit(0.0f, 1.0f, pulse(k.param, tsec, mode, orb));
+        g.setColour(col::ink.withAlpha(0.35f + 0.65f * pl));   /* a slit of light in the furrow, breathing */
         g.drawLine(ln, juce::jmax(1.2f, r * 0.035f));
-    } else {                                     /* an eye: its pupil looks at the value */
-        const P dot(c.x + std::sin(a) * r * 0.22f, c.y - std::cos(a) * r * 0.22f);
+    } else {                                     /* an eye: its pupil looks at the value, and about */
+        int mode;
+        float orb;
+        const float pl = juce::jlimit(0.0f, 1.0f, pulse(k.param, tsec, mode, orb));
+        juce::ColourGradient iris(col::teal.withAlpha(0.45f * pl), c.x, c.y, col::teal.withAlpha(0.0f), c.x + r * 0.45f, c.y, true);
+        g.setGradientFill(iris);
+        g.fillEllipse(c.x - r * 0.45f, c.y - r * 0.45f, r * 0.9f, r * 0.9f);
+        const P dot = P(c.x + std::sin(a) * r * 0.22f, c.y - std::cos(a) * r * 0.22f) + gaze(k.param, tsec, r);
         g.setColour(col::teal);
         g.fillEllipse(dot.x - r * 0.12f, dot.y - r * 0.12f, r * 0.24f, r * 0.24f);
         g.setColour(juce::Colours::white.withAlpha(0.9f));
@@ -474,17 +524,20 @@ void Panel::drawKnob(juce::Graphics &g, const Knob &k)
 void Panel::drawPod(juce::Graphics &g)
 {
     const int t = proc.picked.load();
-    const float tw = (POD.getWidth() - 80) / NTABS;
-    for (int i = 0; i < NTABS; ++i) {
-        const R r(POD.getX() + 40 + tw * (float)i, POD.getY() + 24, tw, 46);
-        if (!studio && i == tab) {
-            juce::Path p;
-            p.addRoundedRectangle(r.reduced(4, 7), 16);
-            g.setColour(col::teal.withAlpha(0.85f));
-            g.fillPath(p);
+    tabsD->update(partsMade, tsec, [this](juce::Graphics &gg) {
+        const float tw = (POD.getWidth() - 80) / NTABS;
+        for (int i = 0; i < NTABS; ++i) {
+            const R r(POD.getX() + 40 + tw * (float)i, POD.getY() + 24, tw, 46);
+            if (!studio && i == tab) {
+                juce::Path p;
+                p.addRoundedRectangle(r.reduced(4, 8), 15);
+                gg.setColour(col::teal.withAlpha(0.8f));
+                gg.fillPath(p);
+            }
+            text(gg, TAB_NAME[i], r.reduced(2, 0), 14, !studio && i == tab ? juce::Colour(0xff021212) : col::ink.withAlpha(0.8f));
         }
-        text(g, TAB_NAME[i], r.reduced(4, 0), 12, !studio && i == tab ? juce::Colour(0xff031011) : col::ink);
-    }
+    });
+    tabsD->draw(g);
     const auto ic = instColour(t);
     text(g, juce::String(INST[t].name) + "   " + INST_LINE[t], R(POD.getX() + 50, POD.getY() + 86, 470, 22), 13,
          swtd::HelpSettings::zoom() ? col::teal : col::label, juce::Justification::centredLeft);
@@ -530,11 +583,15 @@ void Panel::drawSeq(juce::Graphics &g)
     /* the pattern window */
     const R pw(SEQ.getRight() - 400, SEQ.getY() + 26, 360, 82);
     const int slot = proc.getCurrentProgram();
-    text(g, "PATTERN " + juce::String(slot + 1).paddedLeft('0', 2) + "/" + juce::String(NPATTERNS) + "   "
-                + proc.slotName(slot) + (proc.slotEdited() ? " *" : ""),
-         R(pw.getX() + 30, pw.getY() + 12, 300, 22), 15, col::ink);
-    for (auto [x, s] : {std::pair<float, const char *>{40, "SAVE"}, {135, "LOAD"}, {230, "RESET"}})
-        text(g, s, R(pw.getX() + x, pw.getY() + 52, 90, 22), 12, col::amber);
+    const bool edited = proc.slotEdited();
+    patD->update(partsMade, tsec, [&](juce::Graphics &gg) {
+        text(gg, "PATTERN " + juce::String(slot + 1).paddedLeft('0', 2) + "/" + juce::String(NPATTERNS) + "   "
+                     + proc.slotName(slot) + (edited ? " *" : ""),
+             R(pw.getX() + 24, pw.getY() + 8, 312, 26), 18, col::ink);
+        for (auto [x, s] : {std::pair<float, const char *>{40, "SAVE"}, {135, "LOAD"}, {230, "RESET"}})
+            text(gg, s, R(pw.getX() + x, pw.getY() + 48, 90, 24), 15, col::amber);
+    });
+    patD->draw(g);
     /* the steps (the picked track's page), or PERFORM's pads */
     const bool perf = proc.perform.load();
     const int page = proc.stepPage.load();
@@ -629,6 +686,9 @@ void Panel::drawPod(juce::Graphics &g, int key, R r, juce::Colour tint, juce::Co
 
 void Panel::drawGlow(juce::Graphics &g)
 {
+    lensD->drawLight(g);
+    tabsD->drawLight(g);
+    patD->drawLight(g);
     /* the veins */
     const float e = juce::jlimit(0.0f, 1.0f, energySm);
     for (size_t i = 0; i < look->veins.size(); ++i) {
@@ -641,17 +701,24 @@ void Panel::drawGlow(juce::Graphics &g)
         const bool hot = k.param >= gp(G_ERODE) && k.param <= gp(G_RIPPLE);
         juce::Path arc;
         arc.addCentredArc(k.cx, k.cy, k.r + 7, k.r + 7, 0.0f, a0, a, true);
-        g.setColour((hot ? col::amber : col::teal).withAlpha(0.9f));
+        int mode;
+        float orb;
+        const float pl = juce::jlimit(0.0f, 1.0f, pulse(k.param, tsec, mode, orb));
+        g.setColour((hot ? col::amber : col::teal).withAlpha(0.35f + 0.6f * pl));
         g.strokePath(arc, juce::PathStrokeType(k.r > 30 ? 5.0f : 3.5f));
+        if (mode == 3) {
+            g.setColour(col::ink);
+            g.fillEllipse(k.cx + std::sin(orb) * (k.r + 7) - 5, k.cy - std::cos(orb) * (k.r + 7) - 5, 10, 10);
+        }
         if (k.style == 0) {
             const float d = k.r * 0.9f;
-            g.setColour(col::teal);
+            g.setColour(col::teal.withAlpha(0.3f + 0.7f * pl));
             g.drawLine(k.cx + std::sin(a) * d * 0.3f, k.cy - std::cos(a) * d * 0.3f, k.cx + std::sin(a) * d * 0.88f,
                        k.cy - std::cos(a) * d * 0.88f, k.r * 0.12f);
         }
         if (k.style == 1) {
-            const P dot(k.cx + std::sin(a) * k.r * 0.22f, k.cy - std::cos(a) * k.r * 0.22f);
-            g.setColour(col::teal);
+            const P dot = P(k.cx + std::sin(a) * k.r * 0.22f, k.cy - std::cos(a) * k.r * 0.22f) + gaze(k.param, tsec, k.r);
+            g.setColour(col::teal.withAlpha(0.4f + 0.6f * pl));
             g.fillEllipse(dot.x - k.r * 0.2f, dot.y - k.r * 0.2f, k.r * 0.4f, k.r * 0.4f);
         }
     }
@@ -926,6 +993,7 @@ void Panel::loadDialog()
 void Panel::timerCallback()
 {
     phase += 0.05f;
+    tsec += 1.0f / 30.0f;
     float e = 0.0f;
     for (int t = 0; t < NINST; ++t)
         e += proc.energy[t].load();

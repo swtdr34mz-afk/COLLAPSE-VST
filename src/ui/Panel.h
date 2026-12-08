@@ -9,6 +9,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SwtdHelp.h"
 #include "Look.h"
+#include "BioDisplay.h"
 #include <map>
 
 class CollapseProcessor;
@@ -89,6 +90,8 @@ private:
     std::map<long, juce::Image> parts;
     float partsMade = 0.0f;
     juce::uint32 resizedAt = 0;
+    std::unique_ptr<BioDisplay> lensD, tabsD, patD;   /* the living displays */
+    float tsec = 0.0f;
     int zoom = -1;
     float zoomT = 0.0f;                          /* 0 .. 1: the zoom's glide */
     int tab = T_SOUND;

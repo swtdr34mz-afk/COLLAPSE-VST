@@ -73,6 +73,7 @@ set(COLLAPSE_SOURCES
     src/ui/Panel.cpp
     src/ui/Look.cpp
     src/ui/Organic.cpp
+    src/ui/BioDisplay.cpp
     dsp/tables.cpp
     dsp/patterns.cpp)
 target_sources(Collapse PRIVATE ${COLLAPSE_SOURCES})

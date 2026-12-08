@@ -199,7 +199,52 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
         }
     }
 
-    /* the height: shapes, ribs, wells, the skin, the slime */
+    /* where the metal melts: patches of liquid chrome, smooth and flowing, never on a control */
+    std::vector<float> melt((size_t)(w * h), 0.0f);
+    parallelRows(h, [&](int y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t i = (size_t)(y * w + x);
+            const float u = (float)x / sc, v = (float)y / sc;
+            melt[i] = smooth(0.50f, 0.66f, fbm(u * 0.0045f + 1.3f, v * 0.0060f, 3, seed + 91)) * body[i]
+                      * (1.0f - std::min(1.0f, keep[i] * 1.5f));
+        }
+    });
+    blurF(melt, w, h, std::max(1, (int)(2.0f * sc)));
+    /* drips of molten metal from the lower edges where it melts */
+    {
+        uint32_t s = seed * 2891336453u + 5u;
+        auto rnd = [&s] { s = s * 1664525u + 1013904223u; return (float)(s >> 8) / 16777216.0f; };
+        const int step = std::max(2, (int)(13.0f * sc));
+        for (int x = step; x < w - step; x += step)
+            for (int y = 2; y < h - 4; ++y) {
+                const size_t i = (size_t)(y * w + x), below = (size_t)((y + 3) * w + x);
+                if (!(body[i] > 0.5f && body[below] < 0.5f) || melt[(size_t)((y - 2) * w + x)] < 0.35f || rnd() > 0.35f)
+                    continue;
+                const float len = (5.0f + 26.0f * rnd() * rnd()) * sc, wd = (3.0f + 3.5f * rnd()) * sc;
+                for (float t = 0.0f; t < len; t += 1.0f) {   /* a thread thinning, a drop at its end */
+                    const float tt = t / len, bulb = std::max(0.0f, 1.0f - std::abs(t - (len - wd * 1.2f)) / (wd * 1.3f));
+                    const float rad = wd * (1.0f - 0.6f * std::sqrt(tt)) * (tt < 0.15f ? 1.0f + (0.15f - tt) * 4.0f : 1.0f) + bulb * wd * 0.9f;
+                    const int yy = y + (int)t;
+                    for (int xx = x - (int)rad - 1; xx <= x + (int)rad + 1; ++xx) {
+                        if (xx < 0 || xx >= w || yy >= h)
+                            continue;
+                        const float d = std::abs((float)(xx - x)) / std::max(0.5f, rad);
+                        if (d < 1.0f) {
+                            const size_t k = (size_t)(yy * w + xx);
+                            if (keep[k] > 0.05f)
+                                continue;
+                            melt[k] = std::max(melt[k], 1.0f);
+                            slime[k] = std::max(slime[k], 0.0f);
+                            body[k] = std::max(body[k], 1.0f - d * d);   /* (it is metal now: lit as the body) */
+                            bodyB[k] = std::max(bodyB[k], 0.6f * std::sqrt(1.0f - d * d));
+                        }
+                    }
+                }
+                y += (int)len;
+            }
+    }
+
+    /* the height: shapes, ribs, wells, the skin (wrinkled, pitted, dented; flowing where it melts), the slime */
     std::vector<float> H((size_t)(w * h));
     parallelRows(h, [&](int y) {
         for (int x = 0; x < w; ++x) {
@@ -211,7 +256,13 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
             ridge = ridge * ridge * ridge * ridge * ridge * ridge;
             const float pore = smooth(0.80f, 0.95f, vnoise(u * 0.55f, v * 0.55f, seed + 51));
             const float fine = fbm(u * 0.14f, v * 0.14f, 2, seed + 63);
-            const float det = (0.07f * ridge - 0.035f * pore + 0.025f * fine) * (1.0f - 0.85f * std::min(1.0f, keep[i] * 2.0f));
+            const float corr = smooth(0.52f, 0.78f, fbm(u * 0.33f, v * 0.33f, 3, seed + 71));     /* corrosion pits */
+            const float dent = fbm(u * 0.045f, v * 0.045f, 3, seed + 83) - 0.5f;                    /* dents, bulges */
+            const float mt = melt[i];
+            const float flow = fbm(u * 0.035f, v * 0.008f, 3, seed + 97);                         /* runs, downwards */
+            const float rough = (0.11f * ridge - 0.05f * pore - 0.06f * corr + 0.03f * fine + 0.12f * dent)
+                                * (1.0f - 0.85f * std::min(1.0f, keep[i] * 2.0f));
+            const float det = rough * (1.0f - mt) + mt * (0.10f * flow + 0.10f);
             /* outside: the hull's flesh, ribbed tubes and wrinkles */
             const float t = std::sin(u * 0.20f + 7.0f * fbm(u * 0.006f, v * 0.003f, 3, seed + 77));
             const float hull = 0.22f * (0.5f + 0.5f * t) * (0.5f + 0.5f * t) + 0.10f * ridge + 0.03f * fine;
@@ -231,13 +282,15 @@ void shade(juce::Image &albedo, const Masks &m, float sc, uint32_t seed)
             float nx = -hx * G * 0.5f, ny = -hy * G * 0.5f, nz = 1.0f;
             norm3(nx, ny, nz);
             const float ao = std::clamp(1.0f - 1.6f * std::max(0.0f, Hb[i] - H[i]), 0.4f, 1.0f);
-            const float sl = std::min(1.0f, slime[i] * 4.0f);
-            const float gloss = 40.0f + 50.0f * body[i] + 160.0f * sl;
-            const float spec = 0.35f + 0.6f * body[i] + 1.1f * sl;
+            const float sl = std::min(1.0f, slime[i] * 4.0f), mt = std::min(1.0f, melt[i]);
+            const float gloss = 40.0f + 50.0f * body[i] + 160.0f * sl + 220.0f * mt;
+            const float spec = 0.35f + 0.6f * body[i] + 1.1f * sl + 1.6f * mt;
             auto *px = bd.getPixelPointer(x, y);   /* (RGB: b, g, r in memory on every platform JUCE runs) */
             const juce::Colour c = bd.getPixelColour(x, y);
             float r = c.getFloatRed(), g = c.getFloatGreen(), b = c.getFloatBlue();
-            lightPixel(r, g, b, nx, ny, nz, (float)x / sc, (float)y / sc, gloss, spec, sl, ao, 0.35f + 0.4f * body[i]);
+            /* molten: a bright liquid mirror (the room's teal in it), the albedo washed out */
+            r += (0.50f - r) * 0.75f * mt, g += (0.56f - g) * 0.75f * mt, b += (0.58f - b) * 0.75f * mt;
+            lightPixel(r, g, b, nx, ny, nz, (float)x / sc, (float)y / sc, gloss, spec, sl, ao, 0.35f + 0.4f * body[i] + 0.8f * mt);
             juce::ignoreUnused(px);
             bd.setPixelColour(x, y, juce::Colour(to8(r), to8(g), to8(b)));
         }
