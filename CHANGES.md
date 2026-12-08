@@ -8,3 +8,4 @@
 - Ear and speaker guard: nothing keeps ringing after STOP, harsh highs are tamed, the output never goes over -3 dBFS
 - An alien biomech pod that lives: knobs turn under a light that stays put, a brain floats in the lens, green acid flows and pulses like blood
 - Windows VST3
+- Closing the host with COLLAPSE open no longer crashes it

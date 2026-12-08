@@ -129,6 +129,7 @@ private:
 
     CollapseProcessor &proc;
     juce::SharedResourcePointer<Look> look;
+    juce::SharedResourcePointer<Skin> skin;     /* the picture and its moving parts (freed with the last window, before the host unloads us) */
     juce::Image bg;
     float bgMade = 0.0f;
     std::map<long, juce::Image> parts;

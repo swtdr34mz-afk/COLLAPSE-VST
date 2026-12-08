@@ -461,7 +461,7 @@ void Panel::skinText(juce::Graphics &g, const juce::String &s, juce::Rectangle<f
 
 void Panel::paintSkin(juce::Graphics &g)
 {
-    static juce::SharedResourcePointer<Skin> sk;
+    auto &sk = skin;                             /* (held by the panel, let go with the last window: never a static) */
     g.drawImage(sk->bg, R(0, 0, W, H), juce::RectanglePlacement::stretchToFit);
     paintLensLiquid(g, *sk);
     paintAcid(g, *sk);
