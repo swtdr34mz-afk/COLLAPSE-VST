@@ -1,3 +1,4 @@
+#include <cstdlib>
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 /* A picture of the editor (a PNG), without a window, for checking the panel - and the plugin's basics on the way: it
@@ -33,7 +34,8 @@ int main(int argc, char **argv)
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     ed->setSize((int)(1440 * scale), (int)(900 * scale));
     auto &panel = dynamic_cast<CollapseEditor *>(ed.get())->getPanel();
-    panel.poll();
+    for (int i = 0, n = std::getenv("SHOT_FRAMES") ? std::atoi(std::getenv("SHOT_FRAMES")) : 1; i < n; ++i)
+        panel.poll();   /* (SHOT_FRAMES: a later moment of the moving parts) */
     if (section >= 0)
         panel.zoomTo(section);
     if (argc > 4 && juce::String(argv[4]) == "studio")

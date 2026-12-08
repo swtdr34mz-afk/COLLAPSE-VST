@@ -68,7 +68,8 @@ juce_add_binary_data(CollapseData SOURCES
     resources/skin/bg.jpg resources/skin/k0.png resources/skin/k1.png resources/skin/k2.png resources/skin/k3.png
     resources/skin/mass.png resources/skin/chaos.png resources/skin/level.png resources/skin/length.png resources/skin/link.png
     resources/skin/step_on0.png resources/skin/step_on1.png resources/skin/step_on2.png resources/skin/page_on.png
-    resources/skin/tab_on.png resources/skin/kick_ring.png resources/skin/lens.jpg resources/skin/acid.png
+    resources/skin/tab_on.png resources/skin/kick_ring.png resources/skin/lens.jpg resources/skin/acid.png resources/skin/brain.png
+    resources/skin/flow.txt resources/skin/tips.txt resources/skin/flow0.png resources/skin/flow1.png resources/skin/flow2.png resources/skin/flow3.png resources/skin/flow4.png resources/skin/flow5.png resources/skin/flow6.png resources/skin/flow7.png resources/skin/flow8.png resources/skin/flow9.png resources/skin/flow10.png resources/skin/flow11.png resources/skin/flow12.png
     resources/skin/t_k0_base.png resources/skin/t_k0_light.png resources/skin/t_k0_spec.png
     resources/skin/t_k1_base.png resources/skin/t_k1_light.png resources/skin/t_k1_spec.png
     resources/skin/t_k2_base.png resources/skin/t_k2_light.png resources/skin/t_k2_spec.png

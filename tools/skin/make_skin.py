@@ -157,3 +157,58 @@ ph = cv2.resize(phase, small, interpolation=cv2.INTER_AREA)
 out = np.dstack([np.zeros(small[::-1], np.uint8), (np.mod(ph, 256)).astype(np.uint8), (am * 255).astype(np.uint8)])
 cv2.imwrite(os.path.join(OUT, "acid.png"), out)
 print("moving parts ok")
+
+# ---- liquid (8.12. night): the marked places flow, pulse, drip; the brain floats on its own -----------------------
+# boxes (picture px) where the acid flows, and which way: tubes along themselves, drips down, the bar sideways
+FLOW = [(455, 25, 800, 185, 0.94, 0.35), (1100, 60, 1290, 165, 0, -1), (1380, 40, 1530, 165, 0, -1),
+        (55, 245, 155, 400, 0, 1), (25, 450, 170, 670, 0, 1), (220, 550, 410, 715, 0.45, 0.9),
+        (745, 370, 875, 630, 0, 1), (1300, 540, 1420, 605, -1, 0), (900, 600, 1584, 690, -1, 0),
+        (1440, 520, 1584, 640, 0, 1), (25, 895, 215, 993, 0, 1), (555, 895, 710, 993, 0, 1),
+        (1060, 890, 1530, 993, 0, 1)]
+hsv2 = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(np.float32)
+acid2 = np.clip((hsv2[..., 1] - 90) / 80, 0, 1) * np.clip((hsv2[..., 2] - 70) / 90, 0, 1) * \
+        ((hsv2[..., 0] > 26) & (hsv2[..., 0] < 78)).astype(np.float32)
+acid2 = cv2.GaussianBlur(acid2, (0, 0), 1.2)
+lines = []
+for i, (x0, y0, x1, y1, dx, dy) in enumerate(FLOW):
+    m = acid2[y0:y1, x0:x1].copy()
+    # soft edges of the box itself
+    hh, ww = m.shape
+    ey = np.minimum(np.arange(hh), np.arange(hh)[::-1])[:, None]
+    ex = np.minimum(np.arange(ww), np.arange(ww)[::-1])[None, :]
+    m *= np.clip(np.minimum(ey, ex) / 10.0, 0, 1)
+    cv2.imwrite(os.path.join(OUT, f"flow{i}.png"), (m * 255).astype(np.uint8))
+    lines.append(f"{x0} {y0} {x1} {y1} {dx} {dy}")
+open(os.path.join(OUT, "flow.txt"), "w").write("\n".join(lines) + "\n")
+# the drips' tips in the marked places at the bottom and down the sides: where acid ends with air below
+tips = []
+for (x0, y0, x1, y1, dx, dy) in FLOW:
+    if dy < 0.9 or y0 < 880:                      # (the hanging drips at the bottom only)
+        continue
+    for x in range(x0 + 4, x1 - 4):
+        col = acid2[y0:y1, x] > 0.45
+        for y in range(len(col) - 8, 8, -1):
+            if col[y] and not col[y + 1:y + 8].any() and col[y - 8:y].all():
+                tips.append((x, y0 + y))
+                break
+sel = []
+for (x, y) in sorted(tips, key=lambda p: -p[1]):
+    if all(abs(x - a) > 18 for a, b in sel):
+        sel.append((x, y))
+open(os.path.join(OUT, "tips.txt"), "w").write("\n".join(f"{x} {y}" for x, y in sel[:28]) + "\n")
+# the brain: lifted out of the lens (2x, soft edge), and the lens behind it left with only its glow
+BC, BR = (401, 330), 112
+bx0, by0 = 2 * (BC[0] - BR), 2 * (BC[1] - BR)
+br = clean2[by0:by0 + 4 * BR, bx0:bx0 + 4 * BR].copy()
+yy2, xx2 = np.mgrid[-2 * BR:2 * BR, -2 * BR:2 * BR].astype(np.float32)
+da = np.sqrt(xx2 ** 2 + yy2 ** 2) / (2 * BR)
+alpha = np.clip((1.0 - da) / 0.22, 0, 1)
+cv2.imwrite(os.path.join(OUT, "brain.png"), np.dstack([br, (alpha * 255).astype(np.uint8)]))
+lens2 = lens.copy()
+ox, oy = bx0 - 2 * (LC[0] - LR), by0 - 2 * (LC[1] - LR)
+blurred = cv2.GaussianBlur(lens2, (0, 0), 18)
+reg = lens2[oy:oy + 4 * BR, ox:ox + 4 * BR].astype(np.float32)
+w2 = np.clip((0.9 - da) / 0.25, 0, 1)[..., None]
+lens2[oy:oy + 4 * BR, ox:ox + 4 * BR] = (reg * (1 - w2) + blurred[oy:oy + 4 * BR, ox:ox + 4 * BR] * w2).astype(np.uint8)
+cv2.imwrite(os.path.join(OUT, "lens.jpg"), lens2, [cv2.IMWRITE_JPEG_QUALITY, 93])
+print("liquid ok", len(sel), "tips")

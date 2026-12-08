@@ -63,6 +63,16 @@ private:
         juce::Image lensOut, acidOut;
         std::vector<unsigned char> acidMask, acidPhase;
         int acidW = 0, acidH = 0;
+        struct Flow {                            /* a marked place where the acid flows */
+            int x0, y0, x1, y1;
+            float dx, dy;
+            std::vector<float> m;
+            juce::Image out;
+        };
+        std::vector<Flow> flows;
+        std::vector<unsigned char> src;          /* the clean picture at 1x (rgb), what the flow moves */
+        std::vector<juce::Point<float>> tips;    /* where drops form */
+        juce::Image brain, caustic;
     };
     static juce::Rectangle<float> skinSection(int s);
     void skinText(juce::Graphics &g, const juce::String &s, juce::Rectangle<float> r, float size, juce::Colour c,
@@ -70,6 +80,8 @@ private:
     void paintSkin(juce::Graphics &g);
     void paintAcid(juce::Graphics &g, Skin &sk);
     void paintLensLiquid(juce::Graphics &g, Skin &sk);
+    void paintFlow(juce::Graphics &g, Skin &sk);
+    void paintDrops(juce::Graphics &g, Skin &sk);
     void drawTurnedKnob(juce::Graphics &g, Skin &sk, const Knob &k, float angle);
     void paintZoomOverlay(juce::Graphics &g);
     enum Btn { B_NONE = -1, B_PLAY, B_STOP, B_PREV, B_NEXT, B_PERFORM, B_TAB0, B_INST0 = B_TAB0 + NTABS,

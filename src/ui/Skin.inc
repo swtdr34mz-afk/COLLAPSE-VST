@@ -84,6 +84,149 @@ Panel::Skin::Skin()
             }
         acidOut = juce::Image(juce::Image::ARGB, acidW, acidH, true);
     }
+    {   /* the clean picture at 1x, from the 2x one */
+        src.resize((size_t)(1584 * 993 * 3));
+        const juce::Image b = bg.convertedToFormat(juce::Image::RGB);
+        juce::Image::BitmapData bd(b, juce::Image::BitmapData::readOnly);
+        const int bw = b.getWidth(), bh = b.getHeight();
+        for (int y = 0; y < 993; ++y)
+            for (int x = 0; x < 1584; ++x) {
+                float c[3] = {0, 0, 0};
+                for (int k = 0; k < 4; ++k) {
+                    const auto p = bd.getPixelColour(juce::jmin(bw - 1, 2 * x + (k & 1)), juce::jmin(bh - 1, 2 * y + (k >> 1)));
+                    c[0] += p.getFloatRed(), c[1] += p.getFloatGreen(), c[2] += p.getFloatBlue();
+                }
+                for (int ch = 0; ch < 3; ++ch)
+                    src[(size_t)(y * 1584 + x) * 3 + (size_t)ch] = (unsigned char)juce::jlimit(0, 255, (int)(c[ch] * 63.75f));
+            }
+    }
+    {
+        int sz = 0;
+        const char *d = BinaryData::getNamedResource("flow_txt", sz);
+        juce::StringArray lines;
+        lines.addLines(juce::String::fromUTF8(d, sz));
+        for (int i = 0; i < lines.size(); ++i) {
+            auto t = juce::StringArray::fromTokens(lines[i], " ", "");
+            if (t.size() < 6)
+                continue;
+            Flow f{t[0].getIntValue(), t[1].getIntValue(), t[2].getIntValue(), t[3].getIntValue(), t[4].getFloatValue(), t[5].getFloatValue(), {}, {}};
+            int msz = 0;
+            const char *md = BinaryData::getNamedResource(("flow" + juce::String(i) + "_png").toRawUTF8(), msz);
+            const juce::Image mi = md ? load(md, msz) : juce::Image();
+            const int w = f.x1 - f.x0, h = f.y1 - f.y0;
+            f.m.assign((size_t)(w * h), 0.0f);
+            if (mi.isValid())
+                for (int y = 0; y < h && y < mi.getHeight(); ++y)
+                    for (int x = 0; x < w && x < mi.getWidth(); ++x)
+                        f.m[(size_t)(y * w + x)] = mi.getPixelAt(x, y).getFloatRed();
+            const float l = std::sqrt(f.dx * f.dx + f.dy * f.dy);
+            f.dx /= juce::jmax(0.01f, l), f.dy /= juce::jmax(0.01f, l);
+            f.out = juce::Image(juce::Image::ARGB, w, h, true);
+            flows.push_back(std::move(f));
+        }
+        d = BinaryData::getNamedResource("tips_txt", sz);
+        lines.clear();
+        lines.addLines(juce::String::fromUTF8(d, sz));
+        for (auto &l : lines) {
+            auto t = juce::StringArray::fromTokens(l, " ", "");
+            if (t.size() >= 2)
+                tips.push_back({t[0].getFloatValue(), t[1].getFloatValue()});
+        }
+    }
+    brain = load(BinaryData::brain_png, BinaryData::brain_pngSize);
+    caustic = juce::Image(juce::Image::ARGB, 128, 128, true);
+}
+
+/* the marked places: the acid's own surface moves along (two layers, crossfaded, so it never jumps back),
+ * and it pulses with the heart */
+void Panel::paintFlow(juce::Graphics &g, Skin &sk)
+{
+    const float per = 1.15f, tau = std::fmod(tsec, per);
+    auto bump = [](float x, float w) { return std::exp(-(x * x) / (w * w)); };
+    const float heart = bump(tau - 0.05f, 0.07f) + 0.55f * bump(tau - 0.30f, 0.08f) + 0.3f * energySm;
+    const unsigned char *S = sk.src.data();
+    auto sample = [S](float x, float y, float *c) {
+        x = juce::jlimit(0.0f, 1582.0f, x), y = juce::jlimit(0.0f, 991.0f, y);
+        const int ix = (int)x, iy = (int)y;
+        const float ax = x - (float)ix, ay = y - (float)iy;
+        const unsigned char *p = S + (size_t)(iy * 1584 + ix) * 3;
+        for (int ch = 0; ch < 3; ++ch)
+            c[ch] = ((float)p[ch] * (1 - ax) + (float)p[3 + ch] * ax) * (1 - ay)
+                    + ((float)p[1584 * 3 + ch] * (1 - ax) + (float)p[1584 * 3 + 3 + ch] * ax) * ay;
+    };
+    for (auto &f : sk.flows) {
+        const int w = f.x1 - f.x0, h = f.y1 - f.y0;
+        const float speed = f.dy < -0.5f ? 0.12f : 0.28f, L = f.dy < -0.5f ? 10.0f : 18.0f;
+        juce::Image::BitmapData bd(f.out, juce::Image::BitmapData::writeOnly);
+        organic::parallelRows(h, [&](int y) {
+            auto *row = bd.getLinePointer(y);
+            for (int x = 0; x < w; ++x) {
+                auto *px = (juce::PixelARGB *)(row + x * bd.pixelStride);
+                const float m = f.m[(size_t)(y * w + x)];
+                if (m < 0.02f) {
+                    px->setARGB(0, 0, 0, 0);
+                    continue;
+                }
+                const float X = (float)(f.x0 + x), Y = (float)(f.y0 + y);
+                const float off = 0.18f * std::sin(X * 0.043f) + 0.18f * std::cos(Y * 0.061f);   /* (not all in step) */
+                float f1 = tsec * speed + off;
+                f1 -= std::floor(f1);
+                float f2 = f1 + 0.5f;
+                f2 -= std::floor(f2);
+                float a[3], b[3];
+                sample(X - f.dx * L * f1, Y - f.dy * L * f1, a);
+                sample(X - f.dx * L * f2, Y - f.dy * L * f2, b);
+                const float wb = std::abs(1.0f - 2.0f * f1);
+                const float wave = 0.5f + 0.5f * std::sin((X * f.dx + Y * f.dy) * 0.035f - tsec * 2.2f);
+                const float glow = m * (0.10f + 0.32f * heart * (0.5f + 0.5f * wave) + 0.10f * wave);
+                const float r = (a[0] * (1 - wb) + b[0] * wb) / 255.0f + glow * 0.55f;
+                const float gg = (a[1] * (1 - wb) + b[1] * wb) / 255.0f + glow * 0.95f;
+                const float bl = (a[2] * (1 - wb) + b[2] * wb) / 255.0f + glow * 0.15f;
+                px->setARGB((juce::uint8)(m * 255.0f), (juce::uint8)(juce::jmin(1.0f, r) * m * 255.0f),
+                            (juce::uint8)(juce::jmin(1.0f, gg) * m * 255.0f), (juce::uint8)(juce::jmin(1.0f, bl) * m * 255.0f));
+            }
+        });
+        g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
+        g.drawImage(f.out, R((float)f.x0 * KX, (float)f.y0 * KY, (float)w * KX, (float)h * KY), juce::RectanglePlacement::stretchToFit);
+    }
+}
+
+/* drops: they swell at the drips' tips, let go, fall, and the next one grows */
+void Panel::paintDrops(juce::Graphics &g, Skin &sk)
+{
+    for (size_t i = 0; i < sk.tips.size(); ++i) {
+        const auto tp = sk.tips[i];
+        const float period = 3.5f + (float)((i * 37) % 23) * 0.25f, ph0 = (float)((i * 53) % 100) / 100.0f;
+        float ph = tsec / period + ph0;
+        ph -= std::floor(ph);
+        const unsigned char *c = sk.src.data() + (size_t)(juce::jlimit(0, 992, (int)tp.y - 3) * 1584 + (int)tp.x) * 3;
+        const juce::Colour body((juce::uint8)c[0], (juce::uint8)c[1], (juce::uint8)c[2]);
+        const juce::Colour lit = body.brighter(0.9f), deep = body.darker(0.8f);
+        auto drop = [&](float x, float y, float r, float stretch, float alpha) {
+            juce::ColourGradient gr(deep.withAlpha(alpha), x - r, y, deep.withAlpha(alpha), x + r, y, false);
+            gr.addColour(0.38, lit.withAlpha(alpha));
+            gr.addColour(0.62, body.withAlpha(alpha));
+            g.setGradientFill(gr);
+            juce::Path p;
+            p.startNewSubPath(x, y - r * stretch * 1.4f);
+            p.cubicTo(x + r * 0.35f, y - r * stretch * 0.7f, x + r, y - r * 0.3f, x + r, y + r * 0.15f);
+            p.cubicTo(x + r, y + r * 1.05f, x - r, y + r * 1.05f, x - r, y + r * 0.15f);
+            p.cubicTo(x - r, y - r * 0.3f, x - r * 0.35f, y - r * stretch * 0.7f, x, y - r * stretch * 1.4f);
+            g.fillPath(p);
+            g.setColour(juce::Colour(0xfff0ffe0).withAlpha(0.6f * alpha));
+            g.fillEllipse(x - r * 0.45f, y - r * 0.15f, r * 0.4f, r * 0.5f);
+        };
+        const auto at = SP(tp.x, tp.y);
+        const float rmax = 3.2f * KX;
+        if (ph < 0.78f) {                        /* swelling at the tip */
+            const float gph = ph / 0.78f, r = rmax * (0.35f + 0.65f * gph * gph);
+            drop(at.x, at.y + r * 0.6f * gph, r, 1.0f + 0.6f * gph, 0.9f);
+        } else {                                 /* falling */
+            const float tf = (ph - 0.78f) * period, y = at.y + rmax + 0.5f * 520.0f * tf * tf;
+            if (y < H + 10.0f)
+                drop(at.x, y, rmax * 0.9f, 1.3f + juce::jmin(0.6f, tf * 1.2f), juce::jlimit(0.0f, 0.9f, (H + 10.0f - y) / 30.0f));
+        }
+    }
 }
 
 /* the green that keeps the machine alive: a heartbeat (lub-dub) and a pulse that runs through it like blood */
@@ -95,7 +238,7 @@ void Panel::paintAcid(juce::Graphics &g, Skin &sk)
     float lut[256];
     for (int i = 0; i < 256; ++i) {              /* the travelling pulse, by phase */
         const float w = 0.5f + 0.5f * std::sin((float)i / 256.0f * 6.2832f * 3.0f - tsec * 2.4f);
-        lut[i] = juce::jlimit(0.0f, 1.0f, 0.05f + 0.20f * w * w + 0.28f * heart * (0.4f + 0.6f * w));
+        lut[i] = juce::jlimit(0.0f, 1.0f, 0.02f + 0.07f * w * w + 0.10f * heart * (0.4f + 0.6f * w));   /* (faint: the marked places carry the pulse) */
     }
     {
         juce::Image::BitmapData bd(sk.acidOut, juce::Image::BitmapData::writeOnly);
@@ -109,6 +252,7 @@ void Panel::paintAcid(juce::Graphics &g, Skin &sk)
             }
         });
     }
+    g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
     g.drawImage(sk.acidOut, R(0, 0, W, H), juce::RectanglePlacement::stretchToFit);
 }
 
@@ -117,9 +261,6 @@ void Panel::paintLensLiquid(juce::Graphics &g, Skin &sk)
 {
     const int N = sk.lensOut.getWidth(), S = sk.lensN;
     const float t = tsec, k = (float)S / (float)N;
-    const float bx = 0.02f, by = -0.074f;        /* the brain's centre (lens units -1..1) */
-    const float fx = (std::sin(t * 0.47f) * 4.5f + std::sin(t * 0.83f) * 1.5f) * (float)S / 816.0f * 2.0f,
-                fy = (std::cos(t * 0.36f) * 6.0f + std::sin(t * 0.71f) * 2.0f) * (float)S / 816.0f * 2.0f;
     juce::Image::BitmapData bd(sk.lensOut, juce::Image::BitmapData::writeOnly);
     organic::parallelRows(N, [&](int y) {
         auto *row = bd.getLinePointer(y);
@@ -134,12 +275,9 @@ void Panel::paintLensLiquid(juce::Graphics &g, Skin &sk)
             const float inside = juce::jlimit(0.0f, 1.0f, (0.95f - d) / 0.08f);
             float sx = ((float)x + 0.5f) * k, sy = ((float)y + 0.5f) * k;
             /* the liquid: slow refraction waves */
-            sx += inside * (2.4f * std::sin(v * 9.0f + t * 1.1f) + 1.3f * std::sin((u + v) * 14.0f - t * 0.8f));
-            sy += inside * (2.4f * std::cos(u * 8.0f - t * 0.9f) + 1.3f * std::cos((u - v) * 12.0f + t * 0.7f));
-            /* the brain: carried by it */
-            const float bd2 = std::sqrt((u - bx) * (u - bx) + (v - by) * (v - by));
-            const float wb = juce::jlimit(0.0f, 1.0f, (0.66f - bd2) / 0.22f);
-            sx -= wb * fx, sy -= wb * fy;
+            const float rim = inside * (0.35f + 0.65f * juce::jlimit(0.0f, 1.0f, (d - 0.55f) / 0.35f));   /* (most at the glass's edge) */
+            sx += rim * (1.6f * std::sin(v * 7.0f + t * 0.6f) + 0.7f * std::sin((u + v) * 11.0f - t * 0.45f));
+            sy += rim * (1.6f * std::cos(u * 6.0f - t * 0.5f) + 0.7f * std::cos((u - v) * 10.0f + t * 0.4f));
             sx = juce::jlimit(0.0f, (float)S - 1.001f, sx - 0.5f), sy = juce::jlimit(0.0f, (float)S - 1.001f, sy - 0.5f);
             const int ix = (int)sx, iy = (int)sy;
             const float ax = sx - (float)ix, ay = sy - (float)iy;
@@ -155,14 +293,53 @@ void Panel::paintLensLiquid(juce::Graphics &g, Skin &sk)
     });
     const auto c = SP(397, 345);
     const float rw = 204.0f * KX, rh = 204.0f * KY;
+    g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
     g.drawImage(sk.lensOut, R(c.x - rw, c.y - rh, 2 * rw, 2 * rh), juce::RectanglePlacement::stretchToFit);
-    for (int i = 0; i < 40; ++i) {               /* fine motes rising through it */
-        const float sp = 5.0f + (float)(i % 6) * 2.5f, ph = (float)i * 41.3f;
-        const float yy = c.y + rh * 0.8f - std::fmod(t * sp + ph * 2.0f, rh * 1.6f);
-        const float xx = c.x + std::sin(ph) * rw * 0.7f + 4.0f * std::sin(t * 0.6f + ph);
-        g.setColour(juce::Colour(0xffd8ffb0).withAlpha(0.15f + 0.25f * (float)((i * 7) % 5) / 5.0f));
-        g.fillEllipse(xx - 0.9f, yy - 0.9f, 1.8f, 1.8f);
+    juce::Graphics::ScopedSaveState ss(g);
+    {
+        juce::Path glass;
+        glass.addEllipse(c.x - rw * 0.97f, c.y - rh * 0.97f, 2 * rw * 0.97f, 2 * rh * 0.97f);
+        g.reduceClipRegion(glass);
     }
+    auto motes = [&](int n, float speed, float size, float alpha, float drift, int seed) {
+        for (int i = 0; i < n; ++i) {            /* motes at one depth: far ones small and slow */
+            const float ph = (float)(i * 41 + seed * 17) * 1.37f, sp = speed * (0.7f + 0.6f * (float)((i * 7 + seed) % 5) / 5.0f);
+            const float yy = c.y + rh - std::fmod(t * sp + ph * 9.0f, rh * 2.0f);
+            const float xx = c.x + std::sin(ph) * rw * 0.85f + drift * std::sin(t * 0.4f + ph);
+            g.setColour(juce::Colour(0xffd8ffb0).withAlpha(alpha));
+            g.fillEllipse(xx - size * 0.5f, yy - size * 0.5f, size, size);
+        }
+    };
+    motes(36, 4.0f, 1.2f, 0.22f, 2.0f, 1);       /* far */
+    {   /* the brain floats: drifts, turns a hair, breathes with the heart */
+        const float per = 1.15f, tau = std::fmod(t, per);
+        const float heart = std::exp(-std::pow((tau - 0.05f) / 0.09f, 2.0f)) + 0.5f * std::exp(-std::pow((tau - 0.3f) / 0.1f, 2.0f));
+        const auto bc = SP(401.0f + 3.5f * std::sin(t * 0.31f) + 1.5f * std::sin(t * 0.73f), 330.0f + 5.0f * std::sin(t * 0.23f + 1.0f) + 1.2f * std::sin(t * 0.61f));
+        const float sc = (1.0f + 0.012f * heart + 0.008f * std::sin(t * 0.5f)) * 0.5f;
+        const auto &bi = sk.brain;
+        g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
+        g.drawImageTransformed(bi, juce::AffineTransform::translation(-bi.getWidth() * 0.5f, -bi.getHeight() * 0.5f)
+                                       .rotated(0.035f * std::sin(t * 0.19f))
+                                       .scaled(sc * KX, sc * KY)
+                                       .translated(bc.x, bc.y));
+    }
+    {   /* light through moving water: caustics, slow */
+        juce::Image::BitmapData cd(sk.caustic, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < 128; ++y)
+            for (int x = 0; x < 128; ++x) {
+                const float X = (float)x, Y = (float)y;
+                const float a = std::sin(X * 0.11f + t * 0.35f + 1.6f * std::sin(Y * 0.07f - t * 0.22f));
+                const float b = std::sin(Y * 0.10f - t * 0.28f + 1.6f * std::sin(X * 0.08f + t * 0.19f));
+                float v = 1.0f - std::abs(a * b);
+                v = v * v * v * v * v * v * v * v;
+                const float al = v * 0.22f;
+                ((juce::PixelARGB *)cd.getPixelPointer(x, y))->setARGB((juce::uint8)(al * 255), (juce::uint8)(al * 210), (juce::uint8)(al * 255), (juce::uint8)(al * 160));
+            }
+    }
+    g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
+    g.drawImage(sk.caustic, R(c.x - rw, c.y - rh, 2 * rw, 2 * rh), juce::RectanglePlacement::stretchToFit);
+    motes(22, 9.0f, 2.0f, 0.32f, 4.0f, 2);       /* middle */
+    motes(8, 18.0f, 3.6f, 0.16f, 8.0f, 3);       /* near: bigger, faster, soft */
 }
 
 /* a knob turned for real: its body (and the chrome) turns; the room's light and its highlights stay where they are;
@@ -208,6 +385,7 @@ void Panel::drawTurnedKnob(juce::Graphics &g, Skin &sk, const Knob &k, float ang
     }
     const float w = (float)t.n * 0.5f * KX, h = (float)t.n * 0.5f * KY;
     const R r(k.cx - w * 0.5f, k.cy - h * 0.5f, w, h);
+    g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
     g.drawImage(t.out, r, juce::RectanglePlacement::stretchToFit);
     g.drawImage(t.spec, r, juce::RectanglePlacement::stretchToFit);   /* the room in its chrome: it does not turn */
 }
@@ -287,15 +465,12 @@ void Panel::paintSkin(juce::Graphics &g)
     g.drawImage(sk->bg, R(0, 0, W, H), juce::RectanglePlacement::stretchToFit);
     paintLensLiquid(g, *sk);
     paintAcid(g, *sk);
+    paintFlow(g, *sk);
+    paintDrops(g, *sk);
     const int t = proc.picked.load(), slot = proc.getCurrentProgram();
 
     /* the lens: the pattern, the clock, the last knob (or MASS and CHAOS) */
     {
-        const float pu = 0.5f + 0.5f * std::sin(tsec * 1.6f), e = juce::jlimit(0.0f, 1.0f, energySm);
-        const auto c = SP(401, 330);           /* the brain breathes, flares with the beat */
-        juce::ColourGradient gl(GREEN.withAlpha(0.10f + 0.10f * pu + 0.35f * e), c.x, c.y, GREEN.withAlpha(0.0f), c.x, c.y + 95, true);
-        g.setGradientFill(gl);
-        g.fillEllipse(c.x - 95, c.y - 95, 190, 190);
         skinText(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), SR(391, 184, 300, 30), 21, GREEN);
         juce::String clock = "- " + juce::String(juce::roundToInt(proc.bpmNow.load())) + " BPM  ";
         clock += proc.hostPlaying.load() ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
