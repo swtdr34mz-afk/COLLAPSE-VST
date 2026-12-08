@@ -114,6 +114,9 @@ private:
     float sh[5] = {1, 0, 0, 0, 0}, shz[2][2] = {}, shelfDb = -1.0f;   /* WEIGHT's shelf */
     double shelfFs = 0.0;
     float glueEnv = 0.0f;                        /* GLUE's level follower */
+    collapse::Os16 osTape[2], osKnee[2];         /* GLUE's tape and the output knee at 16x */
+    float busDl[16][256] = {};                   /* the instrument outs wait for those two stages */
+    int busW = 0;
     std::atomic<bool> internalPlay{false};
     bool wasHostPlaying = false, wasInternal = false;
     juce::AbstractFifo hitFifo{64};

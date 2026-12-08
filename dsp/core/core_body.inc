@@ -57,6 +57,8 @@ inline float rnd01(void) { return 0.5f + 0.5f * white(&seq_noise); }
 inline float drive_clip(float x, float drive)
 {
     float y = x * drive, sat = fm_clampf((drive - 1.0f) * 2.0f, 0.0f, 1.0f);
+    if (aaOn)                            /* HQ: the same curve, at 16x (no aliasing) */
+        return aaB[aaT].run(y, [sat](float u) { return u + sat * (osTanh(u) - u); });
     return sat > 0.0f ? y + sat * (fm_tanhf(y) - y) : y;
 }
 
@@ -645,7 +647,7 @@ inline float glitch_body_sample(glitch_body_t *b, float push)
         }
         out = b->crush_s;
     }
-    out = fm_tanhf(out * 1.4f) * b->makeup;
+    out = (aaOn ? aaB[aaT].run(out * 1.4f, [](float u) { return osTanh(u); }) : fm_tanhf(out * 1.4f)) * b->makeup;
     if (body_bad(out, b->x0) || body_bad(out, b->y)) {
         zero(b, sizeof *b);
         return 0.0f;
@@ -1781,6 +1783,15 @@ static int juce_clamp_int(int v, int lo, int hi) { return v < lo ? lo : v > hi ?
 /* SPACE (hq): instead of the FM-1's small room (four combs, two all-passes: what its chip could do), eight lines fed
  * back through a Householder matrix, damped as the old one was, decorrelated left and right: dense, dark, wide. */
 bool hqSpace = false;
+/* HQ anti-aliasing: every body's saturation and the master DRIVE at 16x (Oversample.h). Off = the device's
+ * exact samples. On adds aa_latency() samples to everything (the instrument outs are delayed to match). */
+bool aaOn = false;
+int aaT = 0;
+Os16 aaB[NINST], aaM[2];
+float aaDry[2 * NINST][128];
+int aaW = 0;
+void eng_aa(bool on) { aaOn = on; }
+static int aa_latency() { return 2 * Os16::latency(); }
 void eng_hq_space(bool on) { hqSpace = on; }
 #define FDN_N 8
 #define FDN_LEN 4096u
@@ -2057,6 +2068,7 @@ float prevbuf[NINST][BLK_MAX], prevpeak[NINST];   /* KICK, SNARE, PERC, HATS, GL
 
 void render_inst(int t)
 {
+    aaT = t;
     inst_state_t *s = &S[t];
     float *out = ibuf[t], pk = 0.0f, gain[NINST];
     const float *src[NINST];
@@ -2276,7 +2288,13 @@ void eng_render(float *outL, float *outR, float *const *dry, uint32_t n, float g
             R += allpass(rv_ap3, 464u, &fx.ai[3], allpass(rv_ap2, 579u, &fx.ai[2], c1 + c3 - 0.3f * c2)) * fx.ret * duck;
             }
         }
-        if (fx.d_g > 1.01f) {            /* DRIVE: the whole beat into a tanh */
+        if (aaOn) {                      /* HQ: DRIVE at 16x, always through (the same delay on or off) */
+            const float g = fx.d_g, nm = fx.d_norm;
+            const bool on = g > 1.01f;
+            auto f = [g, nm, on](float u) { return on ? osTanh(u * g) * nm : u; };
+            L = aaM[0].run(L, f);
+            R = aaM[1].run(R, f);
+        } else if (fx.d_g > 1.01f) {     /* DRIVE: the whole beat into a tanh */
             L = fm_tanhf(L * fx.d_g) * fx.d_norm;
             R = fm_tanhf(R * fx.d_g) * fx.d_norm;
         }
@@ -2389,5 +2407,16 @@ void eng_render(float *outL, float *outR, float *const *dry, uint32_t n, float g
         gain_now += (gain - gain_now) * 0.004f;
         outL[i] = L * gain_now;
         outR[i] = R * gain_now;
+    }
+    if (aaOn && dry) {                   /* HQ: the instrument outs wait for the master's 16x stage */
+        const int d = Os16::latency();
+        for (i = 0; i < n; i++) {
+            aaW = (aaW + 1) & 127;
+            for (k = 0; k < 2 * NINST; k++) {
+                float v = dry[k][i];
+                dry[k][i] = aaDry[k][(aaW - d) & 127];
+                aaDry[k][aaW] = v;
+            }
+        }
     }
 }

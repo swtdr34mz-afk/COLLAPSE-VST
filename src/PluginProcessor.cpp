@@ -76,7 +76,8 @@ CollapseProcessor::CollapseProcessor()
     }
     core = std::make_unique<Core>();
     core->eng_init();
-    core->eng_hq_space(true);                    /* (the plugin's room: dense, dark, wide) */
+    core->eng_hq_space(true);
+    core->eng_aa(true);                          /* (every saturation at 16x: no aliasing) */                    /* (the plugin's room: dense, dark, wide) */
     live[0] = slots[0];
     core->eng_bind(&live[0]);
     for (auto &b : blk)
@@ -112,7 +113,8 @@ void CollapseProcessor::prepareToPlay(double sampleRate, int)
     pos = 0.0;
     evq.clear();
     /* a hit reaches the output AHEAD + the resampler's half later (in engine samples): the host is told */
-    setLatencySamples(juce::roundToInt((AHEAD + Resampler::latency()) * sampleRate / 44100.0));
+    setLatencySamples(juce::roundToInt((AHEAD + Resampler::latency() + collapse::Core::aa_latency()) * sampleRate / 44100.0)
+                      + 2 * collapse::Os16::latency());   /* (+ GLUE's tape and the knee, at the host's rate) */
 }
 
 /* ------------------------------------------------------------------ the slots --- */
@@ -436,9 +438,14 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     const float gThr = juce::Decibels::decibelsToGain(-6.0f - 14.0f * glue), gRatio = 1.0f + 3.0f * glue;
     const float gAtt = 1.0f - std::exp(-1.0f / (0.012f * (float)fs)), gRel = 1.0f - std::exp(-1.0f / (0.16f * (float)fs));
     const float gMake = juce::Decibels::decibelsToGain(5.0f * glue), tape = 1.0f + 1.6f * glue;
+    const float tOff = std::tanh(0.04f * glue);
+    auto tapeCurve = [glue, tape, tOff](float x) { return x + glue * ((collapse::osTanh(x * tape + 0.04f * glue) - tOff) / tape - x); };
     auto glueIt = [&](float &l, float &r) {
-        if (glue <= 0.0f)
+        if (glue <= 0.0f) {                      /* (still through the 16x stage: the same delay on or off) */
+            l = osTape[0].run(l, [](float x) { return x; });
+            r = osTape[1].run(r, [](float x) { return x; });
             return;
+        }
         const float pk = juce::jmax(std::abs(l), std::abs(r));
         glueEnv += (pk - glueEnv) * (pk > glueEnv ? gAtt : gRel);
         float gr = 1.0f;
@@ -446,15 +453,16 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
             gr = std::pow(glueEnv / gThr, 1.0f / gRatio - 1.0f);
         l *= gr * gMake, r *= gr * gMake;
         /* tape: a soft, slightly uneven curve (the even harmonics of an old machine) */
-        auto t = [&](float x) { return (std::tanh(x * tape + 0.04f * glue) - std::tanh(0.04f * glue)) / tape; };
-        l = l + glue * (t(l) - l), r = r + glue * (t(r) - r);
+        l = osTape[0].run(l, tapeCurve), r = osTape[1].run(r, tapeCurve);   /* (at 16x) */
     };
     auto weight = [this](int ch, float x) {
         float *z = shz[ch];
         const float y = sh[0] * x + z[0];
         z[0] = sh[1] * x - sh[3] * y + z[1];
         z[1] = sh[2] * x - sh[4] * y;
-        return std::abs(y) < 0.7f ? y : (y > 0 ? 1.0f : -1.0f) * (0.7f + 0.3f * std::tanh((std::abs(y) - 0.7f) / 0.3f));   /* (a soft knee: warm, never over) */
+        return osKnee[ch].run(y, [](float v) {   /* (a soft knee: warm, never over; at 16x) */
+            return std::abs(v) < 0.7f ? v : (v > 0 ? 1.0f : -1.0f) * (0.7f + 0.3f * collapse::osTanh((std::abs(v) - 0.7f) / 0.3f));
+        });
     };
     auto main = getBusBuffer(buffer, false, 0);
     for (int i = 0; i < N; ++i) {
@@ -477,10 +485,13 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
             out.clear();
             continue;
         }
-        const int t = b - 1;
+        const int t = b - 1, D = 2 * collapse::Os16::latency();
         for (int i = 0; i < N; ++i) {
             const double q = p0 + r * i;
-            const float L = rs.read(2 + 2 * t, q) * vol, R = rs.read(3 + 2 * t, q) * vol;
+            const int w = (busW + i) & 255;      /* (delayed like the main out's two 16x stages) */
+            float *dl = busDl[2 * t], *dr = busDl[2 * t + 1];
+            dl[w] = rs.read(2 + 2 * t, q) * vol, dr[w] = rs.read(3 + 2 * t, q) * vol;
+            const float L = dl[(w - D) & 255], R = dr[(w - D) & 255];
             if (out.getNumChannels() >= 2) {
                 out.setSample(0, i, L);
                 out.setSample(1, i, R);
@@ -489,6 +500,7 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
             }
         }
     }
+    busW = (busW + N) & 255;
     pos = p0 + r * N;
     if (pos > 1e12) {                            /* (never, in practice: days) */
         pos -= (double)rendered;

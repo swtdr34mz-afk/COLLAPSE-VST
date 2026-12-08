@@ -13,6 +13,7 @@
 #include <cstring>
 #include "engine.h"
 #include "fm_shim.h"
+#include "Oversample.h"
 
 namespace collapse
 {

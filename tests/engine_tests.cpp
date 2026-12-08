@@ -149,6 +149,7 @@ int main()
         auto c = fresh();
         c->eng_width(0.75f);
         c->eng_hq_space(true);
+        c->eng_aa(true);
         static pattern_t p;
         factory_load(P, &p);
         plugin_voicing(&p);
@@ -168,6 +169,34 @@ int main()
         }
         CHECK(!bad && pk <= 1.0, "pattern %d in stereo: not finite or over (%.3f)", P, pk);
         CHECK(P == 15 || (side > mid * 0.005 && side < mid), "pattern %d in stereo: width %.3f", P, side / std::max(mid, 1e-9));
+    }
+    {   /* 16x: a straight line comes out as the same signal, latency() later; a hard tanh at 15 kHz leaves no mirror at 900 Hz */
+        collapse::Os16 a, b;
+        const int d = collapse::Os16::latency(), n = 44100;
+        std::vector<float> in(n), lin(n), os(n), raw(n);
+        double err = 0.0;
+        for (int i = 0; i < n; i++) {
+            in[i] = 0.5f * std::sin(2.0 * 3.14159265358979 * 1000.0 * i / 44100.0);
+            lin[i] = a.run(in[i], [](float x) { return x; });
+            if (i >= d)
+                err = std::fmax(err, std::fabs(lin[i] - in[i - d]));
+            const float x = 0.9f * (float)std::sin(2.0 * 3.14159265358979 * 15000.0 * i / 44100.0);
+            os[i] = b.run(x, [](float u) { return collapse::osTanh(4.0f * u); });
+            raw[i] = std::tanh(4.0f * x);
+        }
+        CHECK(err < 1e-3, "16x: the straight line is not the signal (%.5f)", err);
+        auto at = [&](const std::vector<float> &v, double f) {
+            double re = 0, im = 0;
+            for (int i = 4096; i < n; i++) {
+                const double w = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * (i - 4096) / (n - 4096));
+                re += w * v[i] * std::cos(2.0 * 3.14159265358979 * f * i / 44100.0);
+                im += w * v[i] * std::sin(2.0 * 3.14159265358979 * f * i / 44100.0);
+            }
+            return std::sqrt(re * re + im * im);
+        };
+        const double dbOs = 20 * std::log10(at(os, 900) / at(os, 15000)), dbRaw = 20 * std::log10(at(raw, 900) / at(raw, 15000));
+        std::printf("aliasing at 900 Hz: plain %.1f dB, 16x %.1f dB\n", dbRaw, dbOs);
+        CHECK(dbOs < -70.0 && dbRaw > -40.0, "16x: aliasing %.1f dB (plain %.1f dB)", dbOs, dbRaw);
     }
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;

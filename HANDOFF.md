@@ -23,7 +23,9 @@
 
 ## Sound (8.12.)
 - Tom: mehr Bass/Kick, nicht zu experimentell, aber keine 808. Umgesetzt als Plugin-Schicht (FM-1-Engine unverändert): plugin_voicing() in dsp/patterns.cpp (Kick/Bass lauter, Kick tiefer/länger/weniger Bounce, Kick auf 1 und 3, Bass auf 1, DRIFT/GLITCH halbiert) und WEIGHT-Regler (Low-Shelf 70 Hz bis +9 dB, Soft-Knee, Standard Mitte) im CLOCK-Tab.
-- Umgesetzt (8.12., Toms Okay über Kontingent): WIDTH (zweites Mikro je Körper, side_mic() im Kern, width 0 = FM-1 exakt), neuer Hall (8-Linien-FDN, eng_hq_space, im Plugin an), GLUE (Bus-Kompressor + Band im Prozessor). Neuer Tab MIX (WIDTH, GLUE, WEIGHT, VOLUME), CLOCK nur BPM/SWING. Offen: HQ-Modus (doppelte Samplerate).
+- Umgesetzt (8.12., Toms Okay über Kontingent): WIDTH (zweites Mikro je Körper, side_mic() im Kern, width 0 = FM-1 exakt), neuer Hall (8-Linien-FDN, eng_hq_space, im Plugin an), GLUE (Bus-Kompressor + Band im Prozessor). Neuer Tab MIX (WIDTH, GLUE, WEIGHT, VOLUME), CLOCK nur BPM/SWING.
+- 16x Anti-Aliasing (8.12., Tom): dsp/core/Oversample.h (4 Halfband-FIR-Stufen, ~80 dB, feste Latenz 47 Samples). Im Kern hinter eng_aa(true): jede Körper-Sättigung (drive_clip, tanh) und Master-DRIVE; im Plugin GLUE-Band und Ausgangs-Knee; Einzelausgänge werden passend verzögert, Latenz gemeldet. CRUSH bleibt absichtlich ungefiltert, Limiter am Ende ebenfalls. Test: Aliasing bei 15 kHz von -11.7 dB auf -112.5 dB; FM-1-Identität (aa aus) weiter 2.4e-7. CPU: Kern 4.3 % → 13.6 % eines Kerns (Cloud-Linux).
+- Nächstes Level, Vorschlag an Tom (wartet auf Entscheidung): (a) MEMBRANE: 2D-FDTD-Fell mit Luftkessel und Snare-Teppich-Kollision (Bilbao/Torin), als neue Kick/Snare-Körper; (b) PLATE als nichtlineare von-Kármán-Platte (Echtzeit-Gong, Bilbao et al. DAFx23); (c) modale Körper mit nichtlinearer Kopplung (Ducceschi). Empfehlung a, dann b.
 
 ## Wichtig
 - **Noch nichts releasen** (Tom, 8.12.2026): PR #1 bleibt Entwurf mit Label `hold`.
