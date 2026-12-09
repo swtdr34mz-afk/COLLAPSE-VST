@@ -69,7 +69,11 @@ pm = cv2.dilate(pm, np.ones((3, 3), np.uint8))
 pm[:6, :] = 0; pm[-6:, :] = 0; pm[:, :8] = 0; pm[:, -8:] = 0
 pill = cv2.inpaint(pill, pm, 4, cv2.INPAINT_TELEA)
 cv2.imwrite(os.path.join(OUT, "page_on.png"), pill)
-cv2.imwrite(os.path.join(OUT, "kick_ring.png"), sprite_circle(127, 763, 50))
+ring = sprite_circle(127, 763, 50)               # the cyan ring only: its inside (KICK's glass and name) left out
+_R = ring.shape[0] // 2
+_yy, _xx = np.mgrid[-_R:_R, -_R:_R]
+ring[..., 3] = (ring[..., 3] * np.clip((np.sqrt(_xx * _xx + _yy * _yy) - 34) / 3.0, 0, 1)).astype(np.uint8)
+cv2.imwrite(os.path.join(OUT, "kick_ring.png"), ring)
 tab = src[193:223, 836:900].copy()             # the lit tab pill, its dark letters out
 tm = np.zeros(tab.shape[:2], np.uint8)
 tm[(tab.astype(np.int32).sum(axis=2) < 300)] = 255
