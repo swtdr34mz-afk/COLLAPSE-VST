@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: knobs and caps are fully solid - nothing shows through them anymore.
 
 ## 1.0.2
 - The picked instrument keeps its own name in the glowing ring (it always said KICK)

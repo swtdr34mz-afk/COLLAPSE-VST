@@ -674,6 +674,7 @@ void Panel::drawKnob(juce::Graphics &g, const Knob &k)
     {
         const juce::Image &im = knobImage(k.param, r, k.style);
         const float m = organic::knobMargin(r);
+        g.setOpacity(1.0f);   /* (an image takes the last colour's alpha: the part must not be see-through) */
         g.drawImageTransformed(im, juce::AffineTransform::scale(1.0f / partsMade).translated(c.x - r - m, c.y - r - m));
     }
     juce::ignoreUnused(jit);
