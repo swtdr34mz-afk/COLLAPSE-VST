@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.3
 - Fix: knobs and caps are fully solid - nothing shows through them anymore.
 
 ## 1.0.2
