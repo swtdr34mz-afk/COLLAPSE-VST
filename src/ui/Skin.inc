@@ -69,7 +69,7 @@ Panel::Skin::Skin()
                 const size_t i3 = (size_t)(y * lensN + x) * 3;
                 lens[i3] = c.getFloatRed(), lens[i3 + 1] = c.getFloatGreen(), lens[i3 + 2] = c.getFloatBlue();
             }
-        lensOut = juce::Image(juce::Image::ARGB, 448, 448, true);
+        lensOut = juce::Image(juce::Image::ARGB, 320, 320, true);
     }
     {
         const juce::Image a = load(BinaryData::acid_png, BinaryData::acid_pngSize);
@@ -154,8 +154,14 @@ void Panel::paintFlow(juce::Graphics &g, Skin &sk)
             c[ch] = ((float)p[ch] * (1 - ax) + (float)p[3 + ch] * ax) * (1 - ay)
                     + ((float)p[1584 * 3 + ch] * (1 - ax) + (float)p[1584 * 3 + 3 + ch] * ax) * ay;
     };
+    int fi = 0;
     for (auto &f : sk.flows) {
         const int w = f.x1 - f.x0, h = f.y1 - f.y0;
+        if (((fi++ + frameNo) & 1) == 0) {       /* (half the places per frame, in turn) */
+            g.setOpacity(1.0f);
+            g.drawImage(f.out, R((float)f.x0 * KX, (float)f.y0 * KY, (float)w * KX, (float)h * KY), juce::RectanglePlacement::stretchToFit);
+            continue;
+        }
         const float speed = f.dy < -0.5f ? 0.12f : 0.28f, L = f.dy < -0.5f ? 10.0f : 18.0f;
         juce::Image::BitmapData bd(f.out, juce::Image::BitmapData::writeOnly);
         organic::parallelRows(h, [&](int y) {
@@ -240,7 +246,7 @@ void Panel::paintAcid(juce::Graphics &g, Skin &sk)
         const float w = 0.5f + 0.5f * std::sin((float)i / 256.0f * 6.2832f * 3.0f - tsec * 2.4f);
         lut[i] = juce::jlimit(0.0f, 1.0f, 0.02f + 0.07f * w * w + 0.10f * heart * (0.4f + 0.6f * w));   /* (faint: the marked places carry the pulse) */
     }
-    {
+    if ((frameNo & 1) == 1) {                    /* (every second frame, the other one than the lens) */
         juce::Image::BitmapData bd(sk.acidOut, juce::Image::BitmapData::writeOnly);
         organic::parallelRows(sk.acidH, [&](int y) {
             auto *row = bd.getLinePointer(y);
@@ -259,8 +265,10 @@ void Panel::paintAcid(juce::Graphics &g, Skin &sk)
 /* the lens: a liquid, never still; the brain floats in it */
 void Panel::paintLensLiquid(juce::Graphics &g, Skin &sk)
 {
+    const bool fresh = (frameNo & 1) == 0;       /* (the slow liquid is recomputed every second frame) */
     const int N = sk.lensOut.getWidth(), S = sk.lensN;
     const float t = tsec, k = (float)S / (float)N;
+    if (fresh) {
     juce::Image::BitmapData bd(sk.lensOut, juce::Image::BitmapData::writeOnly);
     organic::parallelRows(N, [&](int y) {
         auto *row = bd.getLinePointer(y);
@@ -291,6 +299,7 @@ void Panel::paintLensLiquid(juce::Graphics &g, Skin &sk)
                         (juce::uint8)(c[2] * al * 255.0f));
         }
     });
+    }
     const auto c = SP(397, 345);
     const float rw = 204.0f * KX, rh = 204.0f * KY;
     g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
@@ -323,7 +332,7 @@ void Panel::paintLensLiquid(juce::Graphics &g, Skin &sk)
                                        .scaled(sc * KX, sc * KY)
                                        .translated(bc.x, bc.y));
     }
-    {   /* light through moving water: caustics, slow */
+    if (fresh) {   /* light through moving water: caustics, slow */
         juce::Image::BitmapData cd(sk.caustic, juce::Image::BitmapData::writeOnly);
         for (int y = 0; y < 128; ++y)
             for (int x = 0; x < 128; ++x) {
@@ -352,10 +361,10 @@ void Panel::drawTurnedKnob(juce::Graphics &g, Skin &sk, const Knob &k, float ang
     const float seed = (float)k.spr * 1.7f;
     const float breathe = 1.0f + 0.010f * std::sin(tsec * (1.1f + 0.13f * (float)k.spr) + seed);
     const float a = angle + 0.012f * std::sin(tsec * 0.7f + seed);
-    if (std::abs(a - t.lastA) > 0.0004f || std::abs(breathe - t.lastB) > 0.0004f) {
-        t.lastA = a, t.lastB = breathe;
+    if (std::abs(angle - t.lastA) > 0.003f) {   /* (rebuilt only when it is turned; the breathing is a cheap scale below) */
+        t.lastA = angle;
         const int n = t.n;
-        const float c = (float)n * 0.5f, ca = std::cos(-a) / breathe, sa = std::sin(-a) / breathe;
+        const float c = (float)n * 0.5f, ca = std::cos(-angle), sa = std::sin(-angle);
         juce::Image::BitmapData bd(t.out, juce::Image::BitmapData::writeOnly);
         organic::parallelRows(n, [&](int y) {
             auto *row = bd.getLinePointer(y);
@@ -383,7 +392,8 @@ void Panel::drawTurnedKnob(juce::Graphics &g, Skin &sk, const Knob &k, float ang
             }
         });
     }
-    const float w = (float)t.n * 0.5f * KX, h = (float)t.n * 0.5f * KY;
+    const float w = (float)t.n * 0.5f * KX * breathe, h = (float)t.n * 0.5f * KY * breathe;
+    juce::ignoreUnused(a);
     const R r(k.cx - w * 0.5f, k.cy - h * 0.5f, w, h);
     g.setOpacity(1.0f);   /* (an image takes the last colour's alpha otherwise) */
     g.drawImage(t.out, r, juce::RectanglePlacement::stretchToFit);
@@ -463,6 +473,7 @@ void Panel::paintSkin(juce::Graphics &g)
 {
     auto &sk = skin;                             /* (held by the panel, let go with the last window: never a static) */
     g.drawImage(sk->bg, R(0, 0, W, H), juce::RectanglePlacement::stretchToFit);
+    ++frameNo;
     paintLensLiquid(g, *sk);
     paintAcid(g, *sk);
     paintFlow(g, *sk);

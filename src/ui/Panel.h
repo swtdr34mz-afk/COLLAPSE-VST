@@ -81,6 +81,7 @@ private:
     void paintAcid(juce::Graphics &g, Skin &sk);
     void paintLensLiquid(juce::Graphics &g, Skin &sk);
     void paintFlow(juce::Graphics &g, Skin &sk);
+    unsigned frameNo = 0;                        /* (the moving parts take turns between frames) */
     void paintDrops(juce::Graphics &g, Skin &sk);
     void drawTurnedKnob(juce::Graphics &g, Skin &sk, const Knob &k, float angle);
     void paintZoomOverlay(juce::Graphics &g);
