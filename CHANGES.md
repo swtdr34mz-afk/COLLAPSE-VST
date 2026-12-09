@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.2
 - The picked instrument keeps its own name in the glowing ring (it always said KICK)
 - Much lighter on the CPU: the knobs are only redrawn when turned, the liquid and the acid take turns between frames
 
