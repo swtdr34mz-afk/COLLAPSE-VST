@@ -159,6 +159,13 @@ jobs:
           killall -9 AudioComponentRegistrar || true
           auval -v aumu Clps Swtd
 
+      - name: Bluetooth key in the app (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          f=$(find . -path '*/Standalone/*.app/Contents/Info.plist' -not -path './.git/*' | head -1)
+          plutil -extract NSBluetoothAlwaysUsageDescription raw "$f"
+
       - name: package (macOS)
         if: runner.os == 'macOS'
         shell: bash
