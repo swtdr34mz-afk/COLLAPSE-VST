@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SwtdFolder.h"
 
 using namespace collapse;
 
@@ -210,7 +211,7 @@ int CollapseProcessor::stepState(int inst, int step) const
 /* ------------------------------------------------------------ pattern files --- */
 juce::File CollapseProcessor::patternFolder()
 {
-    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("COLLAPSE").getChildFile("Patterns");
+    return swtd::folder::of("COLLAPSE").getChildFile("Patterns");
 }
 
 bool CollapseProcessor::savePatternFile(const juce::File &f)
