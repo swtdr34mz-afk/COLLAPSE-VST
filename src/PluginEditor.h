@@ -6,6 +6,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "TipsText.h"
+#include "ManualText.h"
 #include "PluginProcessor.h"
 #include "ui/Panel.h"
 

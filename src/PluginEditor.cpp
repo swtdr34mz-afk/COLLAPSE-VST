@@ -24,6 +24,7 @@ CollapseEditor::CollapseEditor(CollapseProcessor &p) : AudioProcessorEditor(p), 
     s = juce::jlimit(0.3, fit, s);
     sized = true;
     setSize((int)std::lround(W * s), (int)std::lround(H * s));
+    help.withManual(kManual, juce::String::fromUTF8("COLLAPSE"));
     addAndMakeVisible(help);
     help.withZoom(true);
     help.place(HELP_X, HELP_Y, HELP_D);
