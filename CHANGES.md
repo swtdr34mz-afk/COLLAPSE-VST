@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Mac: the standalone app no longer crashes when you press "Bluetooth MIDI" in the Audio/MIDI settings - macOS now asks once for Bluetooth access and Bluetooth MIDI devices work <!-- no-announce -->
 
 ## 1.0.3
 - Fix: knobs and caps are fully solid - nothing shows through them anymore.
