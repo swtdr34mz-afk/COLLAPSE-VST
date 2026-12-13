@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fixed: old hover-tip texts could stay on screen over the panel after the tip faded out (Windows, e.g. Studio One) until the window was resized. <!-- no-announce -->
 
 ## 1.0.7
 - HiDPI screens (Cubase on Windows at 150 % or 200 %): the window fits the screen, resize corner included <!-- no-announce -->
