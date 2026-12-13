@@ -90,6 +90,12 @@ public:
     void setFinder(Finder f) { finder = std::move(f); }
     const Finder &getFinder() const { return finder; }
 
+    /* Windows (Direct2D) in some hosts, e.g. Studio One: when the tip hides or moves, the panel behind it was not
+       always drawn again, so old tip texts stayed on screen until a resize. Redraw that area ourselves. */
+    void visibilityChanged() override { clearBehind(!isVisible()); }
+    void moved() override { clearBehind(false); }
+    void resized() override { clearBehind(false); }
+
     juce::String getTipFor(juce::Component &c) override
     {
         if (!HelpSettings::tips() || juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) return {};
@@ -220,6 +226,15 @@ private:
     } look;
 
     Finder finder;
+    juce::Rectangle<int> shownAt;                 /* where the tip was last drawn (in the editor) */
+    void clearBehind(bool hidden)
+    {
+        if (auto *p = getParentComponent()) {
+            if (hidden) p->repaint();             /* once per tip: the whole editor, so nothing stays behind */
+            else if (!shownAt.isEmpty()) p->repaint(shownAt.expanded(6));
+        }
+        shownAt = isVisible() ? getBoundsInParent() : juce::Rectangle<int>();
+    }
     const TipText *tips;
     int nTips;
 };
