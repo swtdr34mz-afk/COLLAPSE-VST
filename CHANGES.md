@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: presets you moved or deleted (e.g. the Legacy folder) no longer come back on the next start or update. <!-- no-announce -->
 
 ## 1.0.9
 - SWTD Link: in the D4WN DAW the step rack names its lanes after the eight instruments and locks their own knobs per lane <!-- no-announce -->
