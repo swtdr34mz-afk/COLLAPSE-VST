@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- The STUDIO view is now called SOUND (every page of the picked instrument at once)
 
 ## 1.0.9
 - SWTD Link: in the D4WN DAW the step rack names its lanes after the eight instruments and locks their own knobs per lane <!-- no-announce -->

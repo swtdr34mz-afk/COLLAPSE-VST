@@ -1261,7 +1261,7 @@ swtd::Found Panel::find(juce::Point<int> p)
     else if (b == B_SAVE) f.label = "SAVE";
     else if (b == B_LOAD) f.label = "LOAD";
     else if (b == B_RESET) f.label = "RESET";
-    else if (b == B_STUDIO) f.label = "STUDIO";
+    else if (b == B_STUDIO) f.label = "SOUND";
     else if (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ) f.label = "ZOOM";
     return f;
 }
