@@ -29,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          submodules: true
           ref: main
           fetch-depth: 0
       - name: "Unreleased -> a new version - tag, release, build"
