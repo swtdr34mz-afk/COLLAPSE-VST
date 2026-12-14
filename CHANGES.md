@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.11
 - The STUDIO view is now called SOUND (every page of the picked instrument at once)
 
 ## 1.0.10
