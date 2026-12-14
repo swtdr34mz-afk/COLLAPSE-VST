@@ -7,8 +7,8 @@
  *
  * Documents when the plugin may write there, else the user's AppData / Library (Windows Controlled folder access,
  * OneDrive). A plugin's folder that an older version left directly in Documents moves in by itself, once, the first
- * time of() is asked for that name: renamed in one step. If the new folder exists already, or the old one sits in
- * AppData, the files the new one lacks are copied over and the old folder stays - nothing is overwritten or deleted.
+ * time of() is asked for that name: renamed in one step (or copied when that fails; the old one sits in AppData:
+ * copied too). Only ever once (mark .old-folders-merged): what the player moves or deletes later stays gone.
  * Ask of() for every name the plugin reads (also former names: of ("PEEK")), so each one comes along. */
 #include <juce_core/juce_core.h>
 #include <mutex>
@@ -53,17 +53,28 @@ inline juce::File of(const juce::String &name)
     if (done.contains(name))
         return now;
     done.add(name);
+    /* once only (bug 14.12.2026, zappadave: presets the player moved or deleted came back on every start, the copy
+     * ran each time). A main folder that exists already was filled by an earlier version: just mark it. */
+    auto mark = now.getChildFile(".old-folders-merged");
+    if (mark.existsAsFile())
+        return now;
+    if (now.isDirectory()) {
+        mark.replaceWithText("1");
+        return now;
+    }
     auto docs = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
     auto appData = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
     auto oldDocs = docs.getChildFile(name), oldApp = appData.getChildFile(name);
     if (oldDocs.isDirectory() && oldDocs != now) {
         root().createDirectory();
-        if (now.exists() || !oldDocs.moveFileTo(now))
+        if (!oldDocs.moveFileTo(now))
             copyMissing(oldDocs, now);
     }
     /* AppData/<name> also holds window size and welcome marks, read there: copied, never moved */
     if (base() == appData && oldApp.isDirectory() && oldApp != now)
         copyMissing(oldApp, now);
+    if (now.isDirectory())
+        mark.replaceWithText("1");
     return now;
 }
 
