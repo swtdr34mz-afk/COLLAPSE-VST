@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 #include "PluginProcessor.h"
+#include "SwtdLink.h"
 #include "PluginEditor.h"
 #include "SwtdFolder.h"
 
@@ -602,6 +603,19 @@ void CollapseProcessor::getStateInformation(juce::MemoryBlock &destData)
         xml->setAttribute("name" + juce::String(i), names[(size_t)i]);
     xml->setAttribute("uiScale", (double)uiScale.load());
     xml->setAttribute("picked", picked.load());
+    {                                            /* SWTD Link: D4WN reads the voices and their knobs from here */
+        static const char *const words[] = {"kick","snare","hats","glitch","perc","bass","plate","string"};
+        std::vector<swtd::link::Voice> vs;
+        for (int i = 0; i < NINST; ++i) {
+            swtd::link::Voice v;
+            v.name = INST[i].name;
+            v.note = GM_NOTE[i];
+            v.params = swtd::link::knobs(*this, juce::StringArray::fromTokens(words[i], " ", ""));
+            vs.push_back(v);
+        }
+        swtd::link::write(*xml, vs);
+        
+    }
     copyXmlToBinary(*xml, destData);
 }
 
