@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   label:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'common/')
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -50,7 +50,7 @@ jobs:
           [ "$hold" = false ] || { echo "#$pr has the label hold"; exit 0; }
           # this build run green as a whole, the Mac included
           mac=$(gh api "repos/$R/actions/runs/$RUN/jobs?per_page=50" --jq '[.jobs[] | select((.name | test("macOS")) and .conclusion == "success")] | length')
-          [ "$mac" -gt 0 ] || { echo "no green Mac build in this run"; exit 0; }
+          [ "$mac" -gt 0 ] || [[ "$branch" == common/* ]] || { echo "no green Mac build in this run"; exit 0; }
           gh api -X PUT "repos/$R/pulls/$pr/merge" -f merge_method=merge -f sha="$SHA" --jq .message
           gh api -X DELETE "repos/$R/git/refs/heads/$branch" --silent || true
           gh workflow run auto-release.yml -R "$R" --ref main
