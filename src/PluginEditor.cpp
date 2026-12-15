@@ -3,7 +3,7 @@
 #include "PluginEditor.h"
 #include "WindowSize.h"
 
-static constexpr float HELP_X = 0.968f, HELP_Y = 0.028f, HELP_D = 0.028f;   /* the ? : top right, on the hull */
+static constexpr float HELP_X = 0.9704f, HELP_Y = 0.0307f, HELP_D = 0.034f;   /* the ? : top right, right over the ? painted into the hull (covers it) */
 
 CollapseEditor::CollapseEditor(CollapseProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
 {
