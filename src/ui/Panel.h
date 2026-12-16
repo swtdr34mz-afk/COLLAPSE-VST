@@ -104,6 +104,8 @@ private:
     int buttonAt(juce::Point<float> u) const;
     void press(int b, const juce::MouseEvent &e);
     void patternMenu();
+    void midiDialog();
+    bool nameDown = false;
     void saveDialog();
     void loadDialog();
     void timerCallback() override;

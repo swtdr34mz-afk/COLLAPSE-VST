@@ -1,3 +1,4 @@
+#include <numeric>
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 #include "PluginProcessor.h"
@@ -371,15 +372,24 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         /* the sixteenths in this block (odd ones late by the swing, as the engine's own clock has it) */
         const double dq = bpm / 60.0 / fs, q1 = ppq + dq * N;
         const double sw = vals[(size_t)gp(G_SWING)] * (0.33 / 127.0);
+        const bool arm = hostArm.load();
+        if (!wasHostPlaying || !arm)
+            hostGate = arm;                      /* (the host starting: in at once; STOP: out at once) */
         for (int64_t k = (int64_t)std::floor(ppq * 4.0) - 1; k <= (int64_t)std::floor(q1 * 4.0) + 1; ++k) {
             const double b = ((double)k + ((k & 1) ? sw : 0.0)) / 4.0;
             if (b >= ppq - 1e-9 && b < q1 && k >= 0) {
+                if (arm && !hostGate && (k & 15) == 0)   /* PLAY pressed: in on the bar */
+                    hostGate = true;
+                if (!hostGate)
+                    continue;
                 const double h = (b - ppq) / dq;
                 queue({(int64_t)std::floor(p0 + h * r) + AHEAD, 1, 0, (int)k, 0.0f, 0.0f});
             }
         }
         bpmNow = (float)bpm;
+        hostWait = !hostGate;
     } else {
+        hostWait = false;
         core->eng_host(0, 0.0f);
         const bool ip = internalPlay.load();
         if (ip != wasInternal)
@@ -644,3 +654,47 @@ void CollapseProcessor::setStateInformation(const void *data, int sizeInBytes)
 }
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new CollapseProcessor(); }
+
+juce::File CollapseProcessor::writeMidi(int slot) const
+{
+    const pattern_t p = slotCopy(slot);
+    constexpr int TPQ = 960, T16 = TPQ / 4;
+    int total = 16;                              /* (the tracks' own lengths: as long as it takes them to meet, at most 16 bars) */
+    for (int t = 0; t < NINST; ++t)
+        if (p.tr[t].level > 0 && (p.tr[t].steps[0] | p.tr[t].steps[1])) {
+            const int l = juce::jlimit(1, 64, (int)p.tr[t].len);
+            total = total / std::gcd(total, l) * l;
+            if (total > 256) { total = 256; break; }
+        }
+    const double sw = p.swing * (0.33 / 127.0);
+    juce::MidiMessageSequence seq;
+    seq.addEvent(juce::MidiMessage::tempoMetaEvent(juce::roundToInt(60000000.0 / juce::jmax(20.0, (double)p.bpm))), 0);
+    seq.addEvent(juce::MidiMessage::timeSignatureMetaEvent(4, 4), 0);
+    for (int t = 0; t < NINST; ++t) {
+        const track_t &tr = p.tr[t];
+        if (tr.level == 0)
+            continue;
+        const int l = juce::jlimit(1, 64, (int)tr.len);
+        for (int k = 0; k < total; ++k) {
+            const int s = k % l;
+            if (!((tr.steps[s >> 5] >> (s & 31)) & 1u))
+                continue;
+            const bool ac = (tr.acc[s >> 5] >> (s & 31)) & 1u;
+            const double at = ((double)k + ((k & 1) ? sw : 0.0)) * T16;
+            seq.addEvent(juce::MidiMessage::noteOn(10, GM_NOTE[t], (juce::uint8)(ac ? 127 : 96)), at);
+            seq.addEvent(juce::MidiMessage::noteOff(10, GM_NOTE[t]), at + T16 / 2);
+        }
+    }
+    seq.addEvent(juce::MidiMessage::endOfTrack(), (double)total * T16);
+    seq.updateMatchedPairs();
+    juce::MidiFile mf;
+    mf.setTicksPerQuarterNote(TPQ);
+    mf.addTrack(seq);
+    auto name = juce::File::createLegalFileName("COLLAPSE " + juce::String(slot + 1).paddedLeft('0', 2) + " " + slotName(slot));
+    auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("COLLAPSE-MIDI").getChildFile(name + ".mid");
+    f.getParentDirectory().createDirectory();
+    f.deleteFile();
+    if (auto os = f.createOutputStream())
+        mf.writeTo(*os, 1);
+    return f;
+}

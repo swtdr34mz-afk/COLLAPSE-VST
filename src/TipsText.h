@@ -5,9 +5,9 @@
 static const swtd::TipText kTips[] = {
     {"MASS", u8"The web's weight. Light: fast, nervous jumps. Heavy: slow swings, deeper, dirtier."},
     {"CHAOS", u8"Who is tied to whom (chain, ring, star, mesh) and how hard every hit pushes."},
-    {"PLAY", u8"Start or stop the pattern (the DAW's transport wins while it plays)."},
-    {"STOP", u8"Stop the pattern."},
-    {"PATTERN", u8"The 16 pattern slots: back, next, or click the name for the list. Changes on the next beat."},
+    {"PLAY", u8"Start or stop the pattern. While the DAW plays: the pattern drops in on the next bar."},
+    {"STOP", u8"Stop the pattern, also while the DAW plays."},
+    {"PATTERN", u8"The 16 pattern slots: back, next, click the name for the list, drag it into the DAW as MIDI."},
     {"PERFORM", u8"The steps become 21 live pads (held): COLLAPSE, FREEZE, REWIND, repeats, tape stop and more."},
     {"PADS", u8"Hold a pad: its effect lasts while you hold it."},
     {"STEPS", u8"Click: a hit on or off. Right click: an accent. The picked instrument's track."},

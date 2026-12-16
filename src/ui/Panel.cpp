@@ -623,7 +623,7 @@ void Panel::drawLens(juce::Graphics &g)
          col::ink);
     const bool host = proc.hostPlaying.load();
     juce::String clock = juce::String(juce::roundToInt(proc.bpmNow.load())) + " BPM  ";
-    clock += host ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
+    clock += host ? (!proc.hostArmed() ? "HOST  STOPPED" : proc.hostWait.load() ? "HOST  > IN" : "HOST") : proc.playing.load() ? "PLAYING" : "STOPPED";
     if (proc.nextPending.load())
         clock += "  > NEXT";
     text(g, clock, R(LX - 110, LY - 114, 230, 20), 14, col::ink.withAlpha(0.85f));
@@ -1069,6 +1069,13 @@ void Panel::mouseDown(const juce::MouseEvent &e)
 
 void Panel::mouseDrag(const juce::MouseEvent &e)
 {
+    if (nameDown && e.getDistanceFromDragStart() > 6) {
+        nameDown = false;
+        const auto f = proc.writeMidi(proc.getCurrentProgram());
+        if (f.existsAsFile())
+            juce::DragAndDropContainer::performExternalDragDropOfFiles({f.getFullPathName()}, false, this);
+        return;
+    }
     if (dragKnob < 0)
         return;
     auto *prm = proc.param(dragKnob);
@@ -1082,6 +1089,10 @@ void Panel::mouseDrag(const juce::MouseEvent &e)
 
 void Panel::mouseUp(const juce::MouseEvent &)
 {
+    if (nameDown) {
+        nameDown = false;
+        patternMenu();
+    }
     if (dragKnob >= 0)
         proc.param(dragKnob)->endChangeGesture();
     dragKnob = -1;
@@ -1119,10 +1130,18 @@ void Panel::press(int b, const juce::MouseEvent &e)
 {
     const int picked = proc.picked.load();
     const bool zoomOn = swtd::HelpSettings::zoom();
-    if (b == B_PLAY)
+    const bool host = proc.hostPlaying.load();  /* (while the host plays: the pattern in on the next bar, or out) */
+    if (b == B_PLAY && host)
+        proc.setHostArm(!proc.hostArmed());
+    else if (b == B_STOP && host)
+        proc.setHostArm(false);
+    else if (b == B_PLAY) {
         proc.setInternalPlay(!proc.internalPlaying());
-    else if (b == B_STOP)
+        proc.setHostArm(true);
+    } else if (b == B_STOP) {
         proc.setInternalPlay(false);
+        proc.setHostArm(true);
+    }
     else if (b == B_PREV || b == B_NEXT)
         proc.selectSlot((proc.getCurrentProgram() + (b == B_NEXT ? 1 : NPATTERNS - 1)) % NPATTERNS);
     else if (b == B_PERFORM)
@@ -1152,7 +1171,7 @@ void Panel::press(int b, const juce::MouseEvent &e)
         held = 16 + b - B_XPAD0;
         proc.padsHeld = proc.padsHeld.load() | (1u << held);
     } else if (b == B_PATNAME)
-        patternMenu();
+        nameDown = true;                         /* (a click: the list; a drag: the pattern out as MIDI) */
     else if (b == B_SAVE)
         saveDialog();
     else if (b == B_LOAD)
@@ -1178,6 +1197,7 @@ void Panel::patternMenu()
     m.addSeparator();
     m.addItem(100, "Save pattern as file...");
     m.addItem(101, "Load pattern file...");
+    m.addItem(104, "Save pattern as MIDI file...  (or drag the name out)");
     m.addItem(102, "Reset this slot to factory");
     m.addItem(103, "Open the patterns folder");
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(),
@@ -1190,6 +1210,8 @@ void Panel::patternMenu()
                             sp->saveDialog();
                         else if (r == 101)
                             sp->loadDialog();
+                        else if (r == 104)
+                            sp->midiDialog();
                         else if (r == 102)
                             sp->proc.resetSlot();
                         else if (r == 103) {
@@ -1209,6 +1231,18 @@ void Panel::saveDialog()
                          [sp = juce::Component::SafePointer<Panel>(this)](const juce::FileChooser &fc) {
                              if (sp != nullptr && fc.getResult() != juce::File())
                                  sp->proc.savePatternFile(fc.getResult().withFileExtension("collapse"));
+                         });
+}
+
+void Panel::midiDialog()
+{
+    const auto src = proc.writeMidi(proc.getCurrentProgram());
+    chooser = std::make_unique<juce::FileChooser>(
+        "Save the pattern as MIDI", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(src.getFileName()), "*.mid");
+    chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                         [src](const juce::FileChooser &fc) {
+                             if (fc.getResult() != juce::File())
+                                 src.copyFileTo(fc.getResult().withFileExtension("mid"));
                          });
 }
 

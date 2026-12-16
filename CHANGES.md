@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+- PLAY and STOP now work while the DAW plays: STOP takes the pattern out, PLAY drops it back in on the next bar, in sync
+- Drag the pattern name into your DAW to get the pattern as a MIDI clip (GM drum notes, accents, swing), or save it from the pattern list
 
 ## 1.0.13
 - LEVEL now really sets an instrument's loudness: in decibels (from off up to +8 dB), shown as dB, and its room follows it
