@@ -502,11 +502,11 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         dcY[0] = l - dcX[0] + dcK * dcY[0], dcX[0] = l, l = dcY[0];
         dcY[1] = r - dcX[1] + dcK * dcY[1], dcX[1] = r, r = dcY[1];
     };
-    auto limit = [this](int ch, float x) {       /* (soft from -9 dBFS, never over -3 dBFS; at 16x) */
+    auto limit = [this](int ch, float x) {       /* (soft from -6 dBFS, never over -3 dBFS; at 16x) */
         if (!std::isfinite(x))
             return 0.0f;
         return osKnee[ch].run(x, [](float v) {
-            return std::abs(v) < 0.35f ? v : (v > 0 ? 1.0f : -1.0f) * (0.35f + 0.355f * collapse::osTanh((std::abs(v) - 0.35f) / 0.355f));
+            return std::abs(v) < 0.5f ? v : (v > 0 ? 1.0f : -1.0f) * (0.5f + 0.205f * collapse::osTanh((std::abs(v) - 0.5f) / 0.205f));
         });
     };
     auto main = getBusBuffer(buffer, false, 0);

@@ -59,6 +59,13 @@ juce::String valueText(int param, float v)
         return v < 1.0f ? juce::String("MONO (FM-1)") : juce::String(juce::roundToInt(v / 127.0f * 150.0f)) + " %";
     if (g == G_GLUE)
         return v < 1.0f ? juce::String("OFF") : juce::String(juce::roundToInt(v / 127.0f * 100.0f)) + " %";
+    if (param < NINST * NTP && param % NTP == TP_LEVEL) {   /* (in decibels, like the engine: 100 = 0 dB, 0.3 dB a step) */
+        const int l = juce::roundToInt(v);
+        if (l <= 0)
+            return "OFF";
+        const float db = (float)(l - 100) * 0.3f;
+        return (db >= 0.0f ? "+" : "") + juce::String(db, 1) + " dB";
+    }
     if (param < NINST * NTP && param % NTP == TP_LEN)
         return juce::String(juce::roundToInt(v)) + " steps";
     const macro_t *m = knobOf(param);

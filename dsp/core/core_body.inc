@@ -1697,7 +1697,11 @@ void master_block(void)
     fx.d_norm = 1.0f / fm_tanhf(fx.d_g * 0.6f) * 0.6f;
     for (t = 0; t < NINST; t++) {
         float lv = (float)PAT->tr[t].level / 127.0f;
-        lv = lv * lv * TRIM[t] * 1.6f;
+        if (guard)                       /* (plugin: LEVEL in decibels, 0.3 dB a step, 100 = as before, 127 = +8 dB) */
+            lv = PAT->tr[t].level == 0 ? 0.0f : 0.99f * fm_exp2f((float)((int)PAT->tr[t].level - 100) * 0.0498f) * TRIM[t];
+        else
+            lv = lv * lv * TRIM[t] * 1.6f;
+        sendLv[t] = guard && TRIM[t] > 0.0f ? lv / (0.99f * TRIM[t]) : 1.0f;   /* (plugin: its room follows its LEVEL too) */
         gl[t] = lv * (1.0f - fm_maxf(PAN[t], 0.0f));
         gr[t] = lv * (1.0f + fm_minf(PAN[t], 0.0f));
     }
@@ -1788,6 +1792,7 @@ bool hqSpace = false;
 /* the guard (plugin): a body not struck for a while fades out and is reset, so nothing rings or whistles on its
  * own (the web can keep a hi-hat singing forever); off = the device's exact behaviour */
 bool guard = false;
+float sendLv[NINST] = {1, 1, 1, 1, 1, 1, 1, 1};
 float gdSince[NINST] = {}, gdGate[NINST] = {};
 void eng_guard(bool on)
 {
@@ -2284,7 +2289,7 @@ void eng_render(float *outL, float *outR, float *const *dry, uint32_t n, float g
             }
             L += (y + sd) * gl[t];
             R += (y - sd) * gr[t];
-            rv += y * SEND[t];
+            rv += y * SEND[t] * sendLv[t];
         }
         if (fx.ret > 0.0f) {             /* the reverb: pre-delay, four combs, two all-passes a side */
             float in, c0, c1, c2, c3;
