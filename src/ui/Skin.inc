@@ -484,7 +484,8 @@ void Panel::paintSkin(juce::Graphics &g)
     {
         skinText(g, juce::String(slot + 1).paddedLeft('0', 2) + "  " + proc.slotName(slot), SR(391, 184, 300, 30), 21, GREEN);
         juce::String clock = "- " + juce::String(juce::roundToInt(proc.bpmNow.load())) + " BPM  ";
-        clock += proc.hostPlaying.load() ? "HOST" : proc.playing.load() ? "PLAYING" : "STOPPED";
+        clock += proc.hostPlaying.load() ? (!proc.hostArmed() ? "HOST STOPPED" : proc.hostWait.load() ? "HOST > IN" : "HOST")
+                                         : proc.playing.load() ? "PLAYING" : "STOPPED";
         clock += proc.nextPending.load() ? "  > NEXT -" : " -";
         skinText(g, clock, SR(393, 208, 260, 20), 12, juce::Colour(0xffd8ffc0));
         juce::String big, small;
@@ -501,7 +502,7 @@ void Panel::paintSkin(juce::Graphics &g)
     }
 
     /* the transport: PLAY lit while it runs, PERFORM lit when on */
-    if (proc.playing.load() || proc.hostPlaying.load()) {
+    if (proc.playing.load() || (proc.hostPlaying.load() && proc.hostArmed() && !proc.hostWait.load())) {
         const auto c = SP(125, 105);
         juce::ColourGradient gl(GREEN.withAlpha(0.45f), c.x, c.y, GREEN.withAlpha(0.0f), c.x, c.y + 30, true);
         g.setGradientFill(gl);

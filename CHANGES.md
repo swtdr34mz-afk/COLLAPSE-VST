@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+- PLAY and STOP now work while the DAW plays: STOP takes the pattern out, PLAY drops it back in on the next bar, in sync
+- Drag the pattern name into your DAW to get the pattern as a MIDI clip (GM drum notes, accents, swing), or save it from the pattern list
 
 ## 1.0.12
 - New: a small Ko-fi button beside the ? (and "Support me on Ko-fi" in its menu). <!-- no-announce -->

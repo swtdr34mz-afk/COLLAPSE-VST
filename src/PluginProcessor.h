@@ -66,6 +66,10 @@ public:
 
     /* the panel: its transport (DAWLESS, the host stopped), its hits, its pads */
     void setInternalPlay(bool on) { internalPlay.store(on); }
+    /* PLAY/STOP while the host plays: the pattern drops in on the next bar, STOP takes it out */
+    void setHostArm(bool on) { hostArm.store(on); }
+    bool hostArmed() const { return hostArm.load(); }
+    juce::File writeMidi(int slot) const;        /* the pattern as a MIDI file (GM drum notes), in the temp folder */
     bool internalPlaying() const { return internalPlay.load(); }
     void hit(int inst, float vel);
     std::atomic<uint32_t> padsHeld{0};           /* PERFORM: the pads held (bit P_*) */
@@ -79,7 +83,7 @@ public:
     std::atomic<int> stepNow{-1};
     std::atomic<int> trackStep[NINST];
     std::atomic<float> env[NINST], energy[NINST], disp[NINST][4];
-    std::atomic<bool> playing{false}, hostPlaying{false}, nextPending{false};
+    std::atomic<bool> playing{false}, hostPlaying{false}, nextPending{false}, hostWait{false};
     std::atomic<float> bpmNow{120.0f};
 
 private:
@@ -124,8 +128,8 @@ private:
     collapse::Os16 osTape[2], osKnee[2];         /* GLUE's tape and the output knee at 16x */
     float busDl[16][256] = {};                   /* the instrument outs wait for those two stages */
     int busW = 0;
-    std::atomic<bool> internalPlay{false};
-    bool wasHostPlaying = false, wasInternal = false;
+    std::atomic<bool> internalPlay{false}, hostArm{true};
+    bool wasHostPlaying = false, wasInternal = false, hostGate = true;
     juce::AbstractFifo hitFifo{64};
     std::array<std::pair<int, float>, 64> hits;
     juce::MidiBuffer midiOut;
