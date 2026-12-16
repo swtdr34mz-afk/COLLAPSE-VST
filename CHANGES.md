@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+- LEVEL now really sets an instrument's loudness: in decibels (from off up to +8 dB), shown as dB, and its room follows it
+- The output limiter starts later (-6 dBFS instead of -9), so level changes are no longer squashed away
 
 ## 1.0.12
 - New: a small Ko-fi button beside the ? (and "Support me on Ko-fi" in its menu). <!-- no-announce -->
