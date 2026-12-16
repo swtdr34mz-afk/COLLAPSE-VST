@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.13
 - LEVEL now really sets an instrument's loudness: in decibels (from off up to +8 dB), shown as dB, and its room follows it
 - The output limiter starts later (-6 dBFS instead of -9), so level changes are no longer squashed away
 
