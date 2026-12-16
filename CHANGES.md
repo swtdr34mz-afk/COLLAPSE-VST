@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.14
 - PLAY and STOP now work while the DAW plays: STOP takes the pattern out, PLAY drops it back in on the next bar, in sync
 - Drag the pattern name into your DAW to get the pattern as a MIDI clip (GM drum notes, accents, swing), or save it from the pattern list
 
