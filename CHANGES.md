@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Look: the Ko-fi cup has a rim now. <!-- no-announce -->
 
 ## 1.0.14
 - PLAY and STOP now work while the DAW plays: STOP takes the pattern out, PLAY drops it back in on the next bar, in sync
