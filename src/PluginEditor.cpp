@@ -46,8 +46,8 @@ void CollapseEditor::resized()
 }
 
 namespace { struct UiKeep {
-    juce::SharedResourcePointer<Look> r0;
-    juce::SharedResourcePointer<Skin> r1;
+    juce::SharedResourcePointer<cui::Look> r0;
+    juce::SharedResourcePointer<cui::Panel::Skin> r1;
 };
 
 } // namespace
