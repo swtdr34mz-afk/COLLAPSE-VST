@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (COLLAPSE) */
 #include "Panel.h"
+#include "../SwtdGesture.h"
 #include "BinaryData.h"
 #include "PluginProcessor.h"
 #include "Organic.h"
@@ -1052,7 +1053,7 @@ void Panel::mouseDown(const juce::MouseEvent &e)
         dragKnob = kn.param;
         dragStart = e.position.y;
         dragValue = prm->getValue();
-        prm->beginChangeGesture();
+        swtd::gestureBegin(prm);
         lastTouched = kn.param;
         touchedAt = juce::Time::getMillisecondCounter();
         return;
@@ -1094,7 +1095,7 @@ void Panel::mouseUp(const juce::MouseEvent &)
         patternMenu();
     }
     if (dragKnob >= 0)
-        proc.param(dragKnob)->endChangeGesture();
+        swtd::gestureEnd(proc.param(dragKnob));
     dragKnob = -1;
     if (held >= 0) {
         proc.padsHeld = proc.padsHeld.load() & ~(1u << held);
@@ -1108,9 +1109,9 @@ void Panel::mouseDoubleClick(const juce::MouseEvent &e)
     if (k < 0)
         return;
     auto *prm = proc.param(knobs()[(size_t)k].param);
-    prm->beginChangeGesture();
+    swtd::gestureBegin(prm);
     prm->setValueNotifyingHost(prm->getDefaultValue());
-    prm->endChangeGesture();
+    swtd::gestureEnd(prm);
 }
 
 void Panel::mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDetails &w)
@@ -1119,9 +1120,8 @@ void Panel::mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDeta
     if (k < 0)
         return;
     auto *prm = proc.param(knobs()[(size_t)k].param);
-    prm->beginChangeGesture();
     prm->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, prm->getValue() + w.deltaY * 0.05f));
-    prm->endChangeGesture();
+    swtd::gestureTouch(this, prm);
     lastTouched = knobs()[(size_t)k].param;
     touchedAt = juce::Time::getMillisecondCounter();
 }
