@@ -49,6 +49,7 @@ private:
         const char *label;
         int spr = -1;                            /* the skin's sprite (the picture's own knob), -1 none */
     };
+public:   /* (the processor keeps it alive while the plugin is loaded) */
     struct Skin {                                /* the approved picture, cleaned, and its live parts */
         Skin();
         juce::Image bg, knob[9], stepOn[3], pageOn, tabOn, ring;
@@ -74,6 +75,7 @@ private:
         std::vector<juce::Point<float>> tips;    /* where drops form */
         juce::Image brain, caustic;
     };
+private:
     static juce::Rectangle<float> skinSection(int s);
     void skinText(juce::Graphics &g, const juce::String &s, juce::Rectangle<float> r, float size, juce::Colour c,
                   juce::Justification j = juce::Justification::centred);

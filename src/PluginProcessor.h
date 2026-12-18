@@ -19,6 +19,9 @@
 class CollapseProcessor : public juce::AudioProcessor
 {
 public:
+    std::shared_ptr<void> uiKeep;   /* (the editor's drawn parts, see createEditor) */
+private:
+public:
     CollapseProcessor();
     ~CollapseProcessor() override = default;
 
