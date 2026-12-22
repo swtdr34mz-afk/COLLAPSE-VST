@@ -80,6 +80,24 @@ jobs:
           name: COLLAPSE-demo
           path: COLLAPSE-demo.wav
 
+  # the plugin standard, measured on the plugin itself: start values, silence and CPU at rest, saved state, window
+  # size, right click on every knob, one automation gesture per move (common/tools/standard.cmake)
+  standard:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS xvfb
+      - name: build
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DSWTD_STANDARD=ON && cmake --build build --target StandardTest --parallel 4
+      - name: run
+        shell: bash
+        run: HOME=$(mktemp -d) xvfb-run -a -s "-screen 0 1920x1080x24" "$(find build -name StandardTest -type f -perm -u+x | head -1)"
+
   build:
     needs: plan
     strategy:

@@ -137,6 +137,7 @@ private:
     HostClock clock;                             /* (the DAW's, without its rounding) */
     bool wasHostPlaying = false, wasInternal = false, hostGate = true;
     juce::AbstractFifo hitFifo{64};
+    int quietFor = 0;                            /* samples of silence so far: after 3 s the engine rests */
     std::array<std::pair<int, float>, 64> hits;
     juce::MidiBuffer midiOut;
 
