@@ -7,9 +7,31 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include "clocktest.h"
+
+/* the sequencer on a DAW's clock and on its own: every step once, a pattern change on its beat */
+static int clockTest()
+{
+    return clocktest::run([](int blk, bool chain) {
+        auto *p = new CollapseProcessor();
+        juce::ignoreUnused(chain);
+        p->setPlayConfigDetails(0, p->getTotalNumOutputChannels(), 48000.0, blk);
+        p->prepareToPlay(48000.0, blk);
+
+        clocktest::Rig r;
+        r.p.reset(p);
+        r.fired = [p](int i) { return i ? 0u : p->hostPlaying.load() ? p->hostSteps.load() : (uint32_t)(p->stepNow.load() + 1); };
+        r.play = [p] { p->setInternalPlay(true); };
+        r.tempo = [p] { return (double)p->bpmNow.load(); };
+        return r;
+    }, false, false, 7.6, false)   /* (it renders ahead: the count, not the block) */;
+}
+
 int main(int argc, char **argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (std::getenv("SEQTEST") != nullptr)
+        return clockTest();
     const juce::String out = argc > 1 ? argv[1] : "shot.png";
     const float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     const int section = argc > 3 ? std::atoi(argv[3]) : -1;

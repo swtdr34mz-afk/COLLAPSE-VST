@@ -286,7 +286,7 @@ void CollapseProcessor::renderAhead(int64_t upto, bool dry)
                 if (e.kind == 0)
                     core->eng_hit_at(e.inst, e.vel, at, e.semi);
                 else
-                    core->eng_host_step(at, e.step);
+                    core->eng_host_step(at, e.step), hostSteps.fetch_add(1);
                 evq.erase(evq.begin() + (long)k);
             } else {
                 ++k;
@@ -357,32 +357,35 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     /* the transport: the host's while it plays, else the panel's PLAY (the sequencer always plays: no MIDI-only mode) */
     bool hp = false;
     double ppq = 0.0, bpm = 120.0;
+    bool tells = false;
     if (auto *ph = getPlayHead())
         if (auto info = ph->getPosition()) {
             hp = info->getIsPlaying();
             if (auto b = info->getBpm())
                 bpm = *b;
             if (auto q = info->getPpqPosition())
-                ppq = *q;
+                ppq = *q, tells = true;
         }
     hostPlaying = hp;
     const double p0 = pos;
     if (hp) {
         core->eng_host(1, (float)bpm);
         /* the sixteenths in this block (odd ones late by the swing, as the engine's own clock has it) */
-        const double dq = bpm / 60.0 / fs, q1 = ppq + dq * N;
+        clock.block(tells, ppq, bpm / 60.0 / fs * N, N / (0.05 * fs));
+        ppq = clock.from;
+        const double q1 = clock.to, dq = juce::jmax(1.0e-12, (q1 - ppq) / juce::jmax(1, N));
         const double sw = vals[(size_t)gp(G_SWING)] * (0.33 / 127.0);
         const bool arm = hostArm.load();
         if (!wasHostPlaying || !arm)
             hostGate = arm;                      /* (the host starting: in at once; STOP: out at once) */
         for (int64_t k = (int64_t)std::floor(ppq * 4.0) - 1; k <= (int64_t)std::floor(q1 * 4.0) + 1; ++k) {
             const double b = ((double)k + ((k & 1) ? sw : 0.0)) / 4.0;
-            if (b >= ppq - 1e-9 && b < q1 && k >= 0) {
+            if (b + 1e-9 >= ppq && b + 1e-9 < q1 && k >= 0) {
                 if (arm && !hostGate && (k & 15) == 0)   /* PLAY pressed: in on the bar */
                     hostGate = true;
                 if (!hostGate)
                     continue;
-                const double h = (b - ppq) / dq;
+                const double h = juce::jlimit(0.0, (double)N, (b - ppq) / dq);
                 queue({(int64_t)std::floor(p0 + h * r) + AHEAD, 1, 0, (int)k, 0.0f, 0.0f});
             }
         }
@@ -390,6 +393,7 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         hostWait = !hostGate;
     } else {
         hostWait = false;
+        clock.stop();
         core->eng_host(0, 0.0f);
         const bool ip = internalPlay.load();
         if (ip != wasInternal)
