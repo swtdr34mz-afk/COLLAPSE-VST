@@ -15,6 +15,7 @@
 - `src/ui/`: GUI v1 im Alien-Pod-Biomech-Look (Look.cpp: Hintergrund einmal pro Größe gerendert; Panel.cpp: Linse mit Hologramm-Netz, Transport-Cluster, MASS/CHAOS, Pod mit 8 Tabs oder STUDIO (alle Regler), Sequencer-Pod mit Pads, Mutes, Steps/Seiten, PERFORM-Pads, Pattern-Fenster mit SAVE/LOAD/RESET, Section Zoom, Tooltips, ?-Knopf). Bild: docs/panel.png. Seit 8.12. mittags: Organic.cpp (Höhenfeld-Beleuchtung, Schleim, schmelzendes Flüssigmetall mit Tropfen, Korrosion/Dellen, Samenkapsel-/Augen-Potis, Membran-Pads), BioDisplay.cpp (Displays als lebende Leuchtzell-Kolonie: unregelmäßige Waben, Herzschlag-Welle statt Frames, Nachleuchten, Flackern), Glow-Pass (enger Halo + weiter Bloom), jeder Poti pulsiert anders (Atmen/Herzschlag/Flackern/umlaufendes Licht), Augen mit Sakkaden. Snapshot: `-DCOLLAPSE_SNAPSHOT=ON`, `CollapseShot out.png [scale] [section] [studio]`.
 - Baut lokal (Linux, VST3). CI-Workflows von DRUMFRUIT übernommen (Namen angepasst), noch nicht gelaufen.
 - Repo ist **privat** – vor dem Release öffentlich machen (sonst können User nicht laden).
+- 22.12.2026: Die DAW-Position läuft durch `src/HostClock.h` (jeder Block beginnt genau, wo der letzte endete; Loops werden mitgegangen). Prüfen: `SEQTEST=1 CollapseShot`.
 
 ## Nächste Schritte
 1. Toms Feedback zur GUI v1 einarbeiten. Offen: echtes SWTDR34MZ-Logo als Bild (jetzt Text), mehr Biomechanik falls gewünscht. Weitere Skins: erst in der Woche ab 14.12.2026 (Tom, 8.12.); bis dahin nur dieser eine Skin, kein COLOR-Parameter.

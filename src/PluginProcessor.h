@@ -8,6 +8,7 @@
  * MIDI notes: the General MIDI drum map (Params.h), the STRING in tune on 60..84; velocity 100 and up accents.
  * Every hit lands on its sample: the engine renders a little ahead (the latency the host is told about). */
 #pragma once
+#include "HostClock.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <atomic>
@@ -83,6 +84,7 @@ public:
     std::atomic<float> uiScale{0.0f};            /* 0: not set yet */
 
     /* what the panel shows */
+    std::atomic<uint32_t> hostSteps{0};          /* the DAW's sixteenths played so far (for the clock's test) */
     std::atomic<int> stepNow{-1};
     std::atomic<int> trackStep[NINST];
     std::atomic<float> env[NINST], energy[NINST], disp[NINST][4];
@@ -132,6 +134,7 @@ private:
     float busDl[16][256] = {};                   /* the instrument outs wait for those two stages */
     int busW = 0;
     std::atomic<bool> internalPlay{false}, hostArm{true};
+    HostClock clock;                             /* (the DAW's, without its rounding) */
     bool wasHostPlaying = false, wasInternal = false, hostGate = true;
     juce::AbstractFifo hitFifo{64};
     std::array<std::pair<int, float>, 64> hits;
