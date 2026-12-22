@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Uses almost no CPU while nothing plays (it kept calculating the silent plate and room before). <!-- no-announce -->
 
 ## 1.4
 - Fix: with a DAW's clock every step now plays exactly once - at some buffer sizes and tempos steps came twice or not at all, also when the DAW loops. <!-- no-announce -->

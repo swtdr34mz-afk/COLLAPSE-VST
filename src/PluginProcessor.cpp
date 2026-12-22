@@ -403,6 +403,15 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     }
     wasHostPlaying = hp;
 
+    /* nothing plays and everything has rung out: silence, and the engine (16x oversampled) rests until something comes */
+    if (hp || internalPlay.load() || !midi.isEmpty() || hitFifo.getNumReady() > 0 || padsHeld.load() != 0 || !evq.empty())
+        quietFor = 0;
+    if (quietFor > (int)(3.0 * fs)) {
+        buffer.clear();
+        midi.clear();
+        return;
+    }
+
     /* MIDI in, the panel's hits */
     for (const auto md : midi)
         handleMidi(md.getMessage(), (int64_t)std::floor(p0 + md.samplePosition * r) + AHEAD);
@@ -572,6 +581,12 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     }
     busW = (busW + N) & 255;
     pos = p0 + r * N;
+    {
+        float pk = 0.0f;
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+            pk = juce::jmax(pk, buffer.getMagnitude(c, 0, N));
+        quietFor = pk < 1.0e-5f ? juce::jmin(quietFor + N, 1 << 29) : 0;   /* (-100 dBFS) */
+    }
     if (pos > 1e12) {                            /* (never, in practice: days) */
         pos -= (double)rendered;
         for (auto &e : evq)
