@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.5
 - Uses almost no CPU while nothing plays (it kept calculating the silent plate and room before). <!-- no-announce -->
 
 ## 1.4
