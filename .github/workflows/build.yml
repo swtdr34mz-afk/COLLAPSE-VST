@@ -97,6 +97,11 @@ jobs:
       - name: run
         shell: bash
         run: HOME=$(mktemp -d) xvfb-run -a -s "-screen 0 1920x1080x24" "$(find build -name StandardTest -type f -perm -u+x | head -1)"
+      - name: SWTD Link (D4WN's BEAT) and undo
+        shell: bash
+        run: |
+          cmake -B build -DCOLLAPSE_SNAPSHOT=ON && cmake --build build --target CollapseShot --parallel 4
+          HOME=$(mktemp -d) SEQTEST=1 xvfb-run -a "$(find build -name CollapseShot -type f -perm -u+x | head -1)" x 2> /dev/null
 
   build:
     needs: plan

@@ -7,6 +7,7 @@ static constexpr float HELP_X = 0.9704f, HELP_Y = 0.0307f, HELP_D = 0.034f;   /*
 
 CollapseEditor::CollapseEditor(CollapseProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
 {
+    setWantsKeyboardFocus(true);
     addAndMakeVisible(panel);
     const double W = cui::W, H = cui::H;
     auto area = juce::Rectangle<int>(0, 0, 1920, 1080);

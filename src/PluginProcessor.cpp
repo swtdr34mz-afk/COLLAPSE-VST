@@ -156,9 +156,39 @@ void CollapseProcessor::selectSlot(int i)
     slotWanted = i;
 }
 
+void CollapseProcessor::beforeSteps(int i)
+{
+    history.before("steps " + juce::String(i), "STEPS", [this, i]() -> swtd::History::Restore {
+        return [this, i, p = std::make_shared<pattern_t>(slotCopy(i))] {
+            const juce::SpinLock::ScopedLockType l(slotLock);
+            for (int t = 0; t < NINST; ++t)
+                for (int k = 0; k < 2; ++k) {
+                    slots[(size_t)i].tr[t].steps[k] = p->tr[t].steps[k];
+                    slots[(size_t)i].tr[t].acc[k] = p->tr[t].acc[k];
+                }
+        };
+    });
+}
+
+void CollapseProcessor::beforeSlot(int i, const char *what)
+{
+    history.before(what, what, [this, i]() -> swtd::History::Restore {
+        return [this, i, p = std::make_shared<pattern_t>(slotCopy(i)), name = names[(size_t)i]] {
+            {
+                const juce::SpinLock::ScopedLockType l(slotLock);
+                slots[(size_t)i] = *p;
+                names[(size_t)i] = name;
+            }
+            if (i == slotNow.load())
+                loadSlotIntoParams(i);
+        };
+    });
+}
+
 void CollapseProcessor::resetSlot()
 {
     const int i = slotNow.load();
+    beforeSlot(i, "RESET");
     {
         const juce::SpinLock::ScopedLockType l(slotLock);
         factory_load(i, &slots[(size_t)i]);
@@ -196,6 +226,7 @@ void CollapseProcessor::setStep(int inst, int step, int state)
 {
     if (!juce::isPositiveAndBelow(inst, NINST) || !juce::isPositiveAndBelow(step, NSTEPS))
         return;
+    beforeSteps(slotNow.load());
     const juce::SpinLock::ScopedLockType l(slotLock);
     track_t &t = slots[(size_t)slotNow.load()].tr[inst];
     const uint32_t b = 1u << (step & 31);
@@ -237,6 +268,7 @@ bool CollapseProcessor::loadPatternFile(const juce::File &f)
     if (!mb.fromBase64Encoding(x->getStringAttribute("data")) || mb.getSize() != sizeof(pattern_t))
         return false;
     const int i = slotNow.load();
+    beforeSlot(i, "LOAD");
     {
         const juce::SpinLock::ScopedLockType l(slotLock);
         std::memcpy(&slots[(size_t)i], mb.getData(), sizeof(pattern_t));
@@ -261,8 +293,136 @@ void CollapseProcessor::queue(const Ev &e)
     evq.push_back(e);
 }
 
-void CollapseProcessor::handleMidi(const juce::MidiMessage &m, int64_t at)
+/* ------------------------------------------------------------------------- SWTD Link: a host that leads (D4WN's BEAT) */
+static int ownLength(const track_t &t) { return t.len >= 1 && t.len <= 64 ? t.len : 16; }
+static int leadLength(const pattern_t &p)
 {
+    int all = 16;
+    for (auto &t : p.tr)
+        if (all > 0 && (t.steps[0] | t.steps[1]))
+            all = swtd::leadRound(all, ownLength(t));
+    return all;
+}
+static int linkVel(const track_t &t, int i)
+{
+    const int s = i % ownLength(t);
+    return !step_on(&t, s) ? 0 : step_acc(&t, s) ? 127 : 100;
+}
+
+/* the pattern chosen, and every other one that is not as it came (those are free: a host puts its variations there, RESET
+   brings the factory's back) */
+void CollapseProcessor::writeLink(juce::XmlElement &xml) const
+{
+    const int cur = slotNow.load();
+    std::vector<swtd::link::Pattern> ps;
+    auto add = [&](int i, const pattern_t &p) {
+        swtd::link::Pattern q;
+        q.n = i; q.length = leadLength(p);
+        q.name = slotName(i);
+        for (int t = 0; t < NINST; ++t) {
+            swtd::link::Row w;
+            w.note = GM_NOTE[t];
+            for (int s = 0; s < q.length; ++s) {
+                w.steps.push_back(linkVel(p.tr[t], s));
+                w.chance.push_back(100);
+            }
+            q.rows.push_back(w);
+        }
+        ps.push_back(q);
+    };
+    const pattern_t now = slotCopy(cur);
+    if (leadLength(now) == 0) { swtd::link::whole(xml, false); return; }     /* (tracks of 13 and 15 steps: not round in four bars, it plays itself) */
+    add(cur, now);
+    for (int i = 0; i < NPATTERNS; ++i) {
+        const pattern_t p = slotCopy(i);
+        pattern_t f;
+        factory_load(i, &f);
+        plugin_voicing(&f);
+        bool as = true;
+        for (int t = 0; t < NINST; ++t)
+            as = as && std::memcmp(p.tr[t].steps, f.tr[t].steps, sizeof f.tr[t].steps) == 0 && std::memcmp(p.tr[t].acc, f.tr[t].acc, sizeof f.tr[t].acc) == 0;
+        if (i != cur && !as && leadLength(p) > 0)
+            add(i, p);
+    }
+    swtd::link::whole(xml, true, ps);
+}
+
+/* an instrument's steps in one of the patterns as the host has them now, or a pattern copied with its sound (audio thread, under
+   the lock). Where the host's grid shows a step several times (a track of 12), the place that changed counts */
+bool CollapseProcessor::hostMessage(const juce::MidiMessage &m)
+{
+    int pn = 0, note = 0, len = 0;
+    juce::uint8 vel[64], prob[64];
+    const int kind = swtd::link::readHost(m, pn, note, len, vel, prob, 64);
+    if (kind == 0)
+        return false;
+    if (kind == 3) {
+        slots[(size_t)note] = slots[(size_t)pn];
+        if (pn == slotNow.load())
+            toPattern(vals.data(), slots[(size_t)note]);
+        return true;
+    }
+    auto cls = [](int v) { return v == 0 ? 0 : v >= 114 ? 2 : 1; };
+    for (int t = 0; t < NINST; ++t) {
+        if (GM_NOTE[t] != note)
+            continue;
+        track_t &tr = slots[(size_t)pn].tr[t];
+        track_t was = tr;
+        if (pn == slotNow.load()) {              /* (its length: the knob's) */
+            pattern_t k = slots[(size_t)pn];
+            toPattern(vals.data(), k);
+            was.len = k.tr[t].len;
+        }
+        for (int i = 0; i < len; ++i) {
+            const int c = cls(vel[i]), s = i % ownLength(was);
+            if (c == cls(linkVel(was, i)))
+                continue;
+            const uint32_t b = 1u << (s & 31);
+            tr.steps[s >> 5] = c ? tr.steps[s >> 5] | b : tr.steps[s >> 5] & ~b;
+            tr.acc[s >> 5] = c == 2 ? tr.acc[s >> 5] | b : tr.acc[s >> 5] & ~b;
+        }
+    }
+    return true;
+}
+
+void CollapseProcessor::playSlot(int slot)
+{
+    pattern_t &now = live[liveCur];
+    pattern_t p = slots[(size_t)slot];
+    if (slot == slotNow.load())
+        toPattern(vals.data(), p);
+    now = p;
+}
+
+bool CollapseProcessor::hostHit(int inst, int slot, double beats, int64_t at)
+{
+    if (!juce::isPositiveAndBelow(slot, NPATTERNS))
+        return false;
+    if (slot != ledSlot) {
+        ledSlot = slot;
+        playSlot(slot);
+    }
+    const pattern_t &p = live[liveCur];
+    const track_t &t = p.tr[inst];
+    const int all = juce::jmax(16, leadLength(p));
+    const int s = grid.place(slot, all, beats, [&](int k) { return step_on(&t, k % ownLength(t)) != 0; });
+    if (s < 0)
+        return false;
+    const double late = (swtd::LeadGrid::sixteenth(beats) & 1) ? ledSwing / 4.0 * 60.0 / juce::jmax(20.0, ledBpm) * 44100.0 : 0.0;
+    queue({at + (int64_t)late, 2, inst, s, 0.0f, 0.0f});
+    return true;
+}
+
+void CollapseProcessor::handleMidi(const juce::MidiMessage &m, int64_t at, double beats)
+{
+    if (m.isSysEx()) {
+        hostMessage(m);
+        return;
+    }
+    if (led && m.isNoteOn())
+        for (int t = 0; t < NINST; ++t)
+            if (GM_NOTE[t] == m.getNoteNumber() && hostHit(t, m.getChannel() - 1, beats, at))
+                return;
     if (!m.isNoteOn())
         return;
     const int n = m.getNoteNumber();
@@ -285,6 +445,8 @@ void CollapseProcessor::renderAhead(int64_t upto, bool dry)
                 const uint32_t at = (uint32_t)juce::jlimit<int64_t>(0, BLOCK - 1, e.at - rendered);
                 if (e.kind == 0)
                     core->eng_hit_at(e.inst, e.vel, at, e.semi);
+                else if (e.kind == 2)
+                    core->eng_led_hit(at, e.step, e.inst);
                 else
                     core->eng_host_step(at, e.step), hostSteps.fetch_add(1);
                 evq.erase(evq.begin() + (long)k);
@@ -318,7 +480,22 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     for (int p = 0; p < NPARAM; ++p)
         vals[(size_t)p] = value(p);
     const int want = slotWanted.load();
-    if (want != slotBound && !liveWaiting) {
+    {
+        bool hostRuns = false;
+        if (auto *ph = getPlayHead())
+            if (auto info = ph->getPosition())
+                hostRuns = info->getIsPlaying();
+        const bool now = beat.load() && hostRuns;
+        if (now && !led) {
+            grid = {};
+            ledSlot = want;
+        }
+        led = now;
+        core->led = now ? 1 : 0;
+    }
+    if (led && !liveWaiting)
+        slotBound = ledSlot;                     /* (the host says which pattern plays) */
+    if (!led && want != slotBound && !liveWaiting) {
         const juce::SpinLock::ScopedTryLockType l(slotLock);
         if (l.isLocked()) {
             live[1 - liveCur] = slots[(size_t)want];
@@ -332,10 +509,13 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         liveWaiting = false;
     }
     pattern_t &target = live[liveWaiting ? 1 - liveCur : liveCur];
-    toPattern(vals.data(), target);
+    if (!led || slotBound == slotNow.load())
+        toPattern(vals.data(), target);
     {
         const juce::SpinLock::ScopedTryLockType l(slotLock);
-        if (l.isLocked())
+        if (l.isLocked() && led && slotBound != slotNow.load())
+            target = slots[(size_t)slotBound];   /* (with the knobs it was left with) */
+        else if (l.isLocked())
             for (int t = 0; t < NINST; ++t) {
                 const track_t &s = slots[(size_t)slotBound].tr[t];
                 target.tr[t].steps[0] = s.steps[0];
@@ -375,7 +555,9 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
         ppq = clock.from;
         const double q1 = clock.to, dq = juce::jmax(1.0e-12, (q1 - ppq) / juce::jmax(1, N));
         const double sw = vals[(size_t)gp(G_SWING)] * (0.33 / 127.0);
-        const bool arm = hostArm.load();
+        const bool arm = hostArm.load() || led;  /* (led: the host's parts say when it plays) */
+        ledSwing = sw;
+        ledBpm = bpm;
         if (!wasHostPlaying || !arm)
             hostGate = arm;                      /* (the host starting: in at once; STOP: out at once) */
         for (int64_t k = (int64_t)std::floor(ppq * 4.0) - 1; k <= (int64_t)std::floor(q1 * 4.0) + 1; ++k) {
@@ -413,8 +595,17 @@ void CollapseProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::Mid
     }
 
     /* MIDI in, the panel's hits */
-    for (const auto md : midi)
-        handleMidi(md.getMessage(), (int64_t)std::floor(p0 + md.samplePosition * r) + AHEAD);
+    {
+        const double perSample = bpm / 60.0 / fs;
+        const juce::SpinLock::ScopedTryLockType l(slotLock);
+        if (!l.isLocked())
+            waiting.keep(midi, N, ppq);          /* (the panel is writing a pattern this instant: with the next block) */
+        else {
+            waiting.give(perSample, [&](const juce::MidiMessage &m, double beats) { handleMidi(m, (int64_t)std::floor(p0) + AHEAD, beats); });
+            for (const auto md : midi)
+                handleMidi(md.getMessage(), (int64_t)std::floor(p0 + md.samplePosition * r) + AHEAD, ppq + md.samplePosition * perSample);
+        }
+    }
     midiOut.clear();
     {
         int s1, n1, s2, n2;
@@ -628,6 +819,7 @@ void CollapseProcessor::getStateInformation(juce::MemoryBlock &destData)
     }
     xml->setAttribute("slots", mb.toBase64Encoding());
     xml->setAttribute("slot", slotNow.load());
+    xml->setAttribute("mode", beat.load() ? "BEAT" : "DAWLESS");
     for (int i = 0; i < NPATTERNS; ++i)
         xml->setAttribute("name" + juce::String(i), names[(size_t)i]);
     xml->setAttribute("uiScale", (double)uiScale.load());
@@ -642,8 +834,8 @@ void CollapseProcessor::getStateInformation(juce::MemoryBlock &destData)
             v.params = swtd::link::knobs(*this, juce::StringArray::fromTokens(words[i], " ", ""));
             vs.push_back(v);
         }
-        swtd::link::write(*xml, vs);
-        
+        swtd::link::write(*xml, vs, "mode", "BEAT");
+        writeLink(*xml);
     }
     copyXmlToBinary(*xml, destData);
 }
@@ -665,7 +857,10 @@ void CollapseProcessor::setStateInformation(const void *data, int sizeInBytes)
     slotWanted = s;
     uiScale = (float)xml->getDoubleAttribute("uiScale", 0.0);
     picked = juce::jlimit(0, NINST - 1, xml->getIntAttribute("picked", 0));
-    for (auto *a : {"slots", "slot", "uiScale", "picked"})
+    beat = xml->getStringAttribute("mode") == "BEAT";
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        history.clear();
+    for (auto *a : {"slots", "slot", "uiScale", "picked", "mode"})
         xml->removeAttribute(a);
     for (int i = 0; i < NPATTERNS; ++i)
         xml->removeAttribute("name" + juce::String(i));

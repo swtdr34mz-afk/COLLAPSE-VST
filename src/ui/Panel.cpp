@@ -11,6 +11,7 @@ static const juce::String DOT = juce::String::charToString((juce::juce_wchar)0x0
 
 namespace cui
 {
+static constexpr float PILL_X = 17.0f, PILL_DX = 66.0f, PILL_W = 62.0f;   /* SAVE LOAD RESET UNDO REDO under the pattern's name */
 using namespace geo;
 using namespace collapse;
 using P = juce::Point<float>;
@@ -195,9 +196,10 @@ std::vector<Panel::Button> Panel::buttons() const
             b.push_back({B_XPAD0 + i, R(SEQ.getRight() - 340 + (float)i * 58, SEQ.getY() + 139, 52, 34), false});
     const R pw(SEQ.getRight() - 400, SEQ.getY() + 26, 360, 82);
     b.push_back({B_PATNAME, R(pw.getX() + 30, pw.getY() + 6, 300, 44), false});
-    b.push_back({B_SAVE, R(pw.getX() + 40, pw.getY() + 52, 90, 24), false});
-    b.push_back({B_LOAD, R(pw.getX() + 135, pw.getY() + 52, 90, 24), false});
-    b.push_back({B_RESET, R(pw.getX() + 230, pw.getY() + 52, 90, 24), false});
+    for (int i = 0; i < 5; ++i) {
+        static const int B[5] = {B_SAVE, B_LOAD, B_RESET, B_UNDO, B_REDO};
+        b.push_back({B[i], R(pw.getX() + PILL_X + (float)i * PILL_DX, pw.getY() + 48, PILL_W, 24), false});
+    }
     b.push_back({B_STUDIO, R(SEQ.getX() + 548, SEQ.getY() + 191, 64, 28), false});
     b.push_back({B_ZLENS, R(LX - 70, LY - LCD_R - 14, 160, 20), false});
     b.push_back({B_ZPOD, R(POD.getX() + 40, POD.getY() + 84, 420, 26), false});
@@ -792,8 +794,11 @@ void Panel::drawSeq(juce::Graphics &g)
         text(gg, "PATTERN " + juce::String(slot + 1).paddedLeft('0', 2) + "/" + juce::String(NPATTERNS) + "   "
                      + proc.slotName(slot) + (edited ? " *" : ""),
              R(pw.getX() + 24, pw.getY() + 8, 312, 26), 18, col::ink);
-        for (auto [x, s] : {std::pair<float, const char *>{40, "SAVE"}, {135, "LOAD"}, {230, "RESET"}}) {
-            const R b(pw.getX() + x + 8, pw.getY() + 49, 74, 22);
+        for (int i = 0; i < 5; ++i) {
+            static const char *const S[5] = {"SAVE", "LOAD", "RESET", "UNDO", "REDO"};
+            const char *s = S[i];
+            const bool off = (i == 3 && !proc.history.canUndo()) || (i == 4 && !proc.history.canRedo());
+            const R b(pw.getX() + PILL_X + (float)i * PILL_DX, pw.getY() + 49, PILL_W, 22);
             if (crisp) {                         /* small dark glass pills */
                 gg.setColour(juce::Colour(0xff031005).withAlpha(0.85f));
                 gg.fillRoundedRectangle(b, 11.0f);
@@ -801,7 +806,7 @@ void Panel::drawSeq(juce::Graphics &g)
                 gg.drawRoundedRectangle(b, 11.0f, 1.0f);
             }
             if (crisp)
-                text(gg, s, b, 14, col::teal);
+                text(gg, s, b, 13, col::teal.withAlpha(off ? 0.4f : 1.0f));
         }
     };
     patD->update(partsMade, tsec, [&](juce::Graphics &gg) { patPic(gg, false); });
@@ -1178,6 +1183,10 @@ void Panel::press(int b, const juce::MouseEvent &e)
         loadDialog();
     else if (b == B_RESET)
         proc.resetSlot();
+    else if (b == B_UNDO)
+        proc.history.undo();
+    else if (b == B_REDO)
+        proc.history.redo();
     else if (b == B_STUDIO)
         studio = !studio;
     else if (zoomOn && (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ)) {
@@ -1295,6 +1304,8 @@ swtd::Found Panel::find(juce::Point<int> p)
     else if (b == B_SAVE) f.label = "SAVE";
     else if (b == B_LOAD) f.label = "LOAD";
     else if (b == B_RESET) f.label = "RESET";
+    else if (b == B_UNDO) f.label = "UNDO";
+    else if (b == B_REDO) f.label = "REDO";
     else if (b == B_STUDIO) f.label = "SOUND";
     else if (b == B_ZLENS || b == B_ZPOD || b == B_ZSEQ) f.label = "ZOOM";
     return f;
