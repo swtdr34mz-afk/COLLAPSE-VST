@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <thread>
+#include "../../common/SwtdPicture.h"
 
 namespace cui
 {
@@ -367,7 +368,7 @@ juce::Image knob(float r, int style, uint32_t seed, float sc)
             H[i] = h;
         }
     });
-    juce::Image img(juce::Image::ARGB, n, n, true);
+    juce::Image img = swtd::picture(juce::Image::ARGB, n, n, true);
     juce::Image::BitmapData bd(img, juce::Image::BitmapData::writeOnly);
     parallelRows(n, [&](int y) {
         for (int x = 0; x < n; ++x) {
@@ -422,7 +423,7 @@ juce::Image pod(float wu, float hu, uint32_t seed, float sc, juce::Colour tint)
 {
     const float m = 6.0f;
     const int W = std::max(8, (int)std::ceil((wu + 2 * m) * sc)), Hh = std::max(8, (int)std::ceil((hu + 2 * m) * sc));
-    juce::Image img(juce::Image::ARGB, W, Hh, true);
+    juce::Image img = swtd::picture(juce::Image::ARGB, W, Hh, true);
     juce::Image::BitmapData bd(img, juce::Image::BitmapData::writeOnly);
     const float cx = (float)W * 0.5f, cy = (float)Hh * 0.5f, rad = hu * 0.5f * sc, half = std::max(0.0f, (wu - hu) * 0.5f * sc);
     /* its own form: lobes, a lean, a lump; its own veins */

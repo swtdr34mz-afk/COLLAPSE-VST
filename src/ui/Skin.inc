@@ -13,7 +13,7 @@ const float PAGEX[4] = {1223, 1303, 1382, 1461};
 const float KNOBX[4] = {892, 1044, 1197, 1348};
 const juce::Colour GREEN{0xffa6ff3c}, GREEN_D{0xff031204};
 
-juce::Image load(const char *data, int size) { return juce::ImageFileFormat::loadFrom(data, (size_t)size); }
+juce::Image load(const char *data, int size) { return swtd::soft(juce::ImageFileFormat::loadFrom(data, (size_t)size)); }
 }
 using namespace skinpos;
 
@@ -57,7 +57,7 @@ Panel::Skin::Skin()
                 t.rgba[i4 + 3] = a;
                 t.light[(size_t)(y * t.n + x)] = juce::jmax(0.03f, li.getPixelAt(x, y).getFloatRed());
             }
-        t.out = juce::Image(juce::Image::ARGB, t.n, t.n, true);
+        t.out = swtd::picture(juce::Image::ARGB, t.n, t.n, true);
     }
     {
         const juce::Image l = load(BinaryData::lens_jpg, BinaryData::lens_jpgSize);
@@ -69,7 +69,7 @@ Panel::Skin::Skin()
                 const size_t i3 = (size_t)(y * lensN + x) * 3;
                 lens[i3] = c.getFloatRed(), lens[i3 + 1] = c.getFloatGreen(), lens[i3 + 2] = c.getFloatBlue();
             }
-        lensOut = juce::Image(juce::Image::ARGB, 320, 320, true);
+        lensOut = swtd::picture(juce::Image::ARGB, 320, 320, true);
     }
     {
         const juce::Image a = load(BinaryData::acid_png, BinaryData::acid_pngSize);
@@ -82,7 +82,7 @@ Panel::Skin::Skin()
                 acidMask[(size_t)(y * acidW + x)] = c.getRed();
                 acidPhase[(size_t)(y * acidW + x)] = c.getGreen();
             }
-        acidOut = juce::Image(juce::Image::ARGB, acidW, acidH, true);
+        acidOut = swtd::picture(juce::Image::ARGB, acidW, acidH, true);
     }
     {   /* the clean picture at 1x, from the 2x one */
         src.resize((size_t)(1584 * 993 * 3));
@@ -121,7 +121,7 @@ Panel::Skin::Skin()
                         f.m[(size_t)(y * w + x)] = mi.getPixelAt(x, y).getFloatRed();
             const float l = std::sqrt(f.dx * f.dx + f.dy * f.dy);
             f.dx /= juce::jmax(0.01f, l), f.dy /= juce::jmax(0.01f, l);
-            f.out = juce::Image(juce::Image::ARGB, w, h, true);
+            f.out = swtd::picture(juce::Image::ARGB, w, h, true);
             flows.push_back(std::move(f));
         }
         d = BinaryData::getNamedResource("tips_txt", sz);
@@ -134,7 +134,7 @@ Panel::Skin::Skin()
         }
     }
     brain = load(BinaryData::brain_png, BinaryData::brain_pngSize);
-    caustic = juce::Image(juce::Image::ARGB, 128, 128, true);
+    caustic = swtd::picture(juce::Image::ARGB, 128, 128, true);
 }
 
 /* the marked places: the acid's own surface moves along (two layers, crossfaded, so it never jumps back),
