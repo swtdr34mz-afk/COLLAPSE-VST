@@ -8,6 +8,7 @@
 #include "PluginEditor.h"
 
 #include "clocktest.h"
+#include "../common/tools/link_test.h"
 
 /* the sequencer on a DAW's clock and on its own: every step once, a pattern change on its beat */
 static int clockTest()
@@ -27,11 +28,49 @@ static int clockTest()
     }, false, false, 7.6, false)   /* (it renders ahead: the count, not the block) */;
 }
 
+/* SWTD Link: led by a host = alone; UNDO | REDO */
+static int linkTest()
+{
+    auto make = [](int blk) -> std::unique_ptr<juce::AudioProcessor> {
+        auto p = std::make_unique<CollapseProcessor>();
+        p->setPlayConfigDetails(0, p->getTotalNumOutputChannels(), 48000.0, blk);
+        p->prepareToPlay(48000.0, blk);
+        for (int t = 0; t < NINST; ++t)
+            for (int s = 0; s < 64; ++s)
+                p->setStep(t, s, t == 0 && s % 4 == 0 ? 2 : t == 1 && s % 8 == 4 ? 1 : t == 2 && s % 2 == 1 ? 1 : t == 4 && s % 16 == 10 ? 1 : 0);
+        p->setValue(collapse::gp(collapse::G_SWING), 60.0f);
+        for (int t = 0; t < NINST; ++t)
+            p->setValue(t * collapse::NTP + collapse::TP_LEN, t == 4 ? 12.0f : 16.0f);
+        return p;
+    };
+    linktest::Machine m{make, [](juce::AudioProcessor &p, int i) { return static_cast<CollapseProcessor &>(p).firedNum(i); }, NINST, "BEAT"};
+    m.own = 16;
+    m.tolerance = 0.2;                           /* (the physics have their chance) */
+    int fails = linktest::run(m);
+    auto say = [&](const char *what, bool ok) { std::printf("undo, %s: %s\n", what, ok ? "passed" : "FAILED"); fails += ok ? 0 : 1; };
+    CollapseProcessor p;
+    p.history.clear();
+    const int a = p.stepState(3, 5), b = p.stepState(3, 6);
+    p.setStep(3, 5, a ? 0 : 1); p.history.close();
+    p.setStep(3, 6, b ? 0 : 2); p.history.close();
+    p.history.undo();
+    bool ok = p.stepState(3, 5) != a && p.stepState(3, 6) == b;
+    p.history.undo(); ok = ok && p.stepState(3, 5) == a && !p.history.canUndo();
+    p.history.redo(); p.history.redo(); ok = ok && p.stepState(3, 5) != a && p.stepState(3, 6) != b;
+    say("steps", ok);
+    const int k = collapse::gp(collapse::G_SWING);
+    p.setValue(k, 99.0f); p.history.close(); p.resetSlot();
+    ok = std::abs(p.value(k) - 99.0f) > 1.0f && p.stepState(3, 5) == a;
+    p.history.undo();
+    say("RESET", ok && std::abs(p.value(k) - 99.0f) < 0.6f && p.stepState(3, 5) != a);
+    return fails;
+}
+
 int main(int argc, char **argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (std::getenv("SEQTEST") != nullptr)
-        return clockTest();
+        return clockTest() + linkTest();
     const juce::String out = argc > 1 ? argv[1] : "shot.png";
     const float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     const int section = argc > 3 ? std::atoi(argv[3]) : -1;

@@ -16,6 +16,7 @@ public:
     explicit CollapseEditor(CollapseProcessor &);
     void paint(juce::Graphics &) override {}
     void resized() override;
+    bool keyPressed(const juce::KeyPress &k) override { return proc.history.key(k); }
     cui::Panel &getPanel() { return panel; }
 
 private:

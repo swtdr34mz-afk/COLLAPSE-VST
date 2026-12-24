@@ -1068,8 +1068,8 @@ void eng_hit_at(int inst, float vel, uint32_t at, float semi = 0.0f)
 }
 /* the host's transport: a sixteenth (its number since the song's top) at a sample of the next block; the engine
  * then follows the host (no clock of its own), at the host's tempo */
-#define NHQ 8
-struct { uint16_t at; int32_t step; } hq[NHQ];
+#define NHQ 64
+struct { uint16_t at; int32_t step; int8_t inst; } hq[NHQ];   /* inst: a led hit of that instrument (-1: the clock's step) */
 int nhq = 0;
 int8_t host_run = 0;
 void eng_host(int on, float bpm)
@@ -1089,6 +1089,20 @@ void eng_host_step(uint32_t at, int32_t step)
     if (nhq < NHQ) {
         hq[nhq].at = (uint16_t)at;
         hq[nhq].step = step;
+        hq[nhq].inst = -1;
+        nhq++;
+    }
+}
+/* A HOST LEADS (D4WN's BEAT): its notes are the steps' hits, everything that follows a hit stays the engine's. The clock's
+ * steps go on without hits - except while a pad (REPEAT, HALF TIME) plays with them: then they are the engine's again */
+int8_t led = 0;
+uint32_t step_hits[NINST] = {};   /* the sequencer's hits so far (for the tests) */
+void eng_led_hit(uint32_t at, int32_t step, int inst)
+{
+    if (nhq < NHQ && inst >= 0 && inst < NINST) {
+        hq[nhq].at = (uint16_t)at;
+        hq[nhq].step = step;
+        hq[nhq].inst = (int8_t)inst;
         nhq++;
     }
 }
@@ -1341,11 +1355,15 @@ void later(int t, float wait, float vel)
         }
 }
 
-void play_step(int32_t s, uint32_t at)
+void play_step(int32_t s, uint32_t at, int only = -1)
 {
     uint32_t t;
     float sb = step_base(), dr = g_drift / 127.0f, mass = g_mass / 127.0f;
-    step_now = s;
+    const int own = !led || rep_start >= 0 || half_start >= 0;
+    if (only < 0)
+        step_now = s;
+    if (only >= 0 && own)
+        return;                          /* (a pad plays with the steps: they are the engine's) */
     if (rep_start >= 0) {                /* REPEAT: the window's steps, round */
         s = rep_start + (s - rep_start) % rep_len;
     } else if (half_start >= 0) {        /* HALF TIME: every step twice as long (the odd ones rest) */
@@ -1359,6 +1377,8 @@ void play_step(int32_t s, uint32_t at)
         int32_t ts = s % trk_len(tr);
         float vel, delay, c = fm_maxf(fm_maxf((float)tr->fx[FX_CHAOS], g_fxchaos), morph_lerp(W_BOUNCE)) / 127.0f;
         int b;
+        if (only >= 0 ? (int)t != only : !own)
+            continue;
         if (!step_on(tr, ts) || (muted >> t & 1u) || (HELD(P_BREAK) && (t == I_KICK || t == I_BASS)))
             continue;
         vel = step_acc(tr, ts) ? 1.0f : 0.68f;
@@ -1369,6 +1389,7 @@ void play_step(int32_t s, uint32_t at)
             if (rotten((int)t, (ts + 1) % len) || rotten((int)t, (ts + len - 1) % len))
                 vel *= 0.25f + 0.6f * mrnd();
         }
+        step_hits[t]++;
         b = entangle((int)t);            /* ENTANGLE: the body that plays it */
         delay = sb * 0.6f * dr * dr
                 * fm_clampf(0.35f * rnd01() + 0.65f * (fm_fabsf(wd[t][1]) + fm_fabsf(wd[t][2])) * (1.0f / 40.0f), 0.0f, 1.0f);
@@ -1608,7 +1629,9 @@ void sequence(uint32_t n)
             }
         if (host_run) {                  /* the host's sixteenths: where it says, numbered as it says */
             for (k = 0; k < nhq; k++)
-                if (hq[k].at == i) {
+                if (hq[k].at == i && hq[k].inst >= 0)
+                    play_step(hq[k].step, i, hq[k].inst);
+                else if (hq[k].at == i) {
                     int32_t st = hq[k].step;
                     if (step_now < 0 || st != step_pos)
                         step_pos = st < 0 ? 0 : st;

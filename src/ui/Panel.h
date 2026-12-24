@@ -89,7 +89,7 @@ private:
     void paintZoomOverlay(juce::Graphics &g);
     enum Btn { B_NONE = -1, B_PLAY, B_STOP, B_PREV, B_NEXT, B_PERFORM, B_TAB0, B_INST0 = B_TAB0 + NTABS,
                B_MUTE0 = B_INST0 + 8, B_STEP0 = B_MUTE0 + 8, B_PAGE0 = B_STEP0 + 16, B_XPAD0 = B_PAGE0 + 4,
-               B_PATNAME = B_XPAD0 + 5, B_SAVE, B_LOAD, B_RESET, B_MODE, B_STUDIO, B_ZLENS, B_ZPOD, B_ZSEQ, NBTN };
+               B_PATNAME = B_XPAD0 + 5, B_SAVE, B_LOAD, B_RESET, B_UNDO, B_REDO, B_MODE, B_STUDIO, B_ZLENS, B_ZPOD, B_ZSEQ, NBTN };
     struct Button {
         int id;
         juce::Rectangle<float> r;

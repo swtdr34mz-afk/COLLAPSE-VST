@@ -448,6 +448,8 @@ void Panel::skinButtons(std::vector<Button> &b) const
     b.push_back({B_SAVE, SR(1213, 781, 70, 28), false});
     b.push_back({B_LOAD, SR(1320, 781, 70, 28), false});
     b.push_back({B_RESET, SR(1426, 781, 74, 28), false});
+    b.push_back({B_UNDO, SR(1075, 553, 78, 26), false});     /* (in the screen, centred under the four knobs) */
+    b.push_back({B_REDO, SR(1165, 553, 78, 26), false});
     b.push_back({B_ZLENS, SR(378, 124, 110, 20), false});
     b.push_back({B_ZPOD, SR(1000, 266, 340, 24), false});
 }
@@ -626,6 +628,15 @@ void Panel::paintSkin(juce::Graphics &g)
                 g.drawImage(sk->pageOn, r, juce::RectanglePlacement::stretchToFit);
             skinText(g, juce::String(i * 16 + 1) + "-" + juce::String(i * 16 + 16), r, 12,
                      on ? GREEN_D : used ? GREEN : juce::Colour(0xffd0e8c8).withAlpha(0.75f));
+        }
+        for (int i = 0; i < 2; ++i) {            /* UNDO, REDO: glass pills in the screen */
+            const R b = SR(1075.0f + 90.0f * (float)i, 553, 78, 26);
+            const bool can = i == 0 ? proc.history.canUndo() : proc.history.canRedo();
+            g.setColour(juce::Colour(0xff031005).withAlpha(0.85f));
+            g.fillRoundedRectangle(b, b.getHeight() * 0.5f);
+            g.setColour(GREEN.withAlpha(can ? 0.6f : 0.25f));
+            g.drawRoundedRectangle(b.reduced(0.6f), b.getHeight() * 0.5f, 1.1f);
+            skinText(g, i == 0 ? "UNDO" : "REDO", b, 12, GREEN.withAlpha(can ? 1.0f : 0.4f));
         }
         skinText(g, "LENGTH " + juce::String(len), SR(1340, 823, 160, 16), 11, juce::Colour(0xffe0ffd0));
     } else {

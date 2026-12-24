@@ -3,6 +3,8 @@
 #include "SwtdHelp.h"
 
 static const swtd::TipText kTips[] = {
+    {"UNDO", u8"One step back: steps, RESET and LOAD. Ctrl/Cmd + Z."},
+    {"REDO", u8"And forward again. Ctrl/Cmd + Shift + Z, or Ctrl + Y."},
     {"MASS", u8"The web's weight. Light: fast, nervous jumps. Heavy: slow swings, deeper, dirtier."},
     {"CHAOS", u8"Who is tied to whom (chain, ring, star, mesh) and how hard every hit pushes."},
     {"PLAY", u8"Start or stop the pattern. While the DAW plays: the pattern drops in on the next bar."},

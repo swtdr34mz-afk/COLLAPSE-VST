@@ -16,6 +16,9 @@
 #include "Params.h"
 #include "Resampler.h"
 #include "core/CollapseCore.h"
+#include "SwtdLink.h"
+#include "../common/SwtdLead.h"
+#include "../common/SwtdUndo.h"
 
 class CollapseProcessor : public juce::AudioProcessor
 {
@@ -56,6 +59,12 @@ public:
 
     /* the slots: the pattern chosen plays from its next beat (stopped: at once) */
     void selectSlot(int i);
+    /* UNDO | REDO: every change of a pattern (message thread); choosing another one is none */
+    swtd::History history;
+    void beforeSteps(int slot);                  /* its steps and accents */
+    void beforeSlot(int slot, const char *what); /* all of it: steps, knobs, name */
+    std::atomic<bool> beat{false};               /* D4WN's BEAT leads: it says when, the physics are this machine's (SWTD Link) */
+    uint32_t firedNum(int t) const { return core->step_hits[t]; }
     void resetSlot();                            /* the slot back to its factory state */
     bool slotEdited() const;
     pattern_t slotCopy(int i) const;             /* (the values in it are the knobs', for the slot playing) */
@@ -142,7 +151,16 @@ private:
     juce::MidiBuffer midiOut;
 
     void loadSlotIntoParams(int i);
-    void handleMidi(const juce::MidiMessage &m, int64_t at);
+    void handleMidi(const juce::MidiMessage &m, int64_t at, double beats);
+    bool hostMessage(const juce::MidiMessage &m);
+    bool hostHit(int inst, int slot, double beats, int64_t at);
+    void writeLink(juce::XmlElement &xml) const;
+    void playSlot(int slot);                     /* (led: the engine on a slot that is not the one chosen; under the lock) */
+    bool led = false;
+    int ledSlot = 0;
+    double ledSwing = 0.0, ledBpm = 120.0;
+    swtd::LeadGrid grid;
+    swtd::link::LateMidi waiting;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CollapseProcessor)
