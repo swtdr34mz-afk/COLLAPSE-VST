@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "Organic.h"
 #include <cmath>
+#include "../../common/SwtdPicture.h"
 
 static const juce::String DOT = juce::String::charToString((juce::juce_wchar)0x00B7);
 
@@ -299,7 +300,7 @@ void Panel::paint(juce::Graphics &g)
     }
     {   /* the glow: what shines, drawn small, blurred twice (a tight halo and a wide bloom), laid over */
         const int gw = juce::jmax(8, getWidth() / 4), gh = juce::jmax(8, getHeight() / 4);
-        juce::Image near(juce::Image::ARGB, gw, gh, true);
+        juce::Image near = swtd::picture(juce::Image::ARGB, gw, gh, true);
         {
             juce::Graphics gg(near);
             gg.addTransform(toScreen().scaled(0.25f));

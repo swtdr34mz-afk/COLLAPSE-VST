@@ -3,6 +3,7 @@
 #include "BioDisplay.h"
 #include "Organic.h"
 #include <cmath>
+#include "../../common/SwtdPicture.h"
 
 namespace cui
 {
@@ -54,7 +55,7 @@ void BioDisplay::build(float d)
         }
     });
     {   /* the shape, and how deep inside it each pixel is (a soft edge: the meniscus) */
-        juce::Image m(juce::Image::SingleChannel, w, h, true);
+        juce::Image m = swtd::picture(juce::Image::SingleChannel, w, h, true);
         {
             juce::Graphics g(m);
             g.addTransform(juce::AffineTransform::translation(-area.getX(), -area.getY()).scaled(d));
@@ -86,9 +87,9 @@ void BioDisplay::build(float d)
                 }
         }
     }
-    content = juce::Image(juce::Image::ARGB, w, h, true);
-    out = juce::Image(juce::Image::ARGB, w, h, true);
-    light = juce::Image(juce::Image::ARGB, w, h, true);
+    content = swtd::picture(juce::Image::ARGB, w, h, true);
+    out = swtd::picture(juce::Image::ARGB, w, h, true);
+    light = swtd::picture(juce::Image::ARGB, w, h, true);
 }
 
 void BioDisplay::update(float d, float t, const std::function<void(juce::Graphics &)> &picture)

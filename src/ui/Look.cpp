@@ -5,6 +5,7 @@
 #include "Organic.h"
 #include <cmath>
 #include <random>
+#include "../../common/SwtdPicture.h"
 
 namespace cui
 {
@@ -375,7 +376,7 @@ juce::Image Look::renderBackground(float sc) const
 {
     using namespace geo;
     const int w = juce::roundToInt(1440.0f * sc), h = juce::roundToInt(900.0f * sc);
-    juce::Image img(juce::Image::RGB, w, h, true);
+    juce::Image img = swtd::picture(juce::Image::RGB, w, h, true);
     auto drawAll = [&](juce::Graphics &g) {
         if (gMask == M_KEEP) {               /* the controls' places: no slime, no deep skin there */
             g.setColour(juce::Colours::white);
@@ -567,7 +568,7 @@ juce::Image Look::renderBackground(float sc) const
     }
     organic::Masks m;
     {   /* the light from inside: the glass, the veins */
-        m.light = juce::Image(juce::Image::SingleChannel, w, h, true);
+        m.light = swtd::picture(juce::Image::SingleChannel, w, h, true);
         juce::Graphics g(m.light);
         g.addTransform(juce::AffineTransform::scale(sc));
         g.setColour(juce::Colours::white);
@@ -577,7 +578,7 @@ juce::Image Look::renderBackground(float sc) const
     }
     for (auto [im, mode] : {std::pair<juce::Image *, int>{&m.body, M_BODY}, {&m.raised, M_RAISED}, {&m.recess, M_RECESS},
                             {&m.keep, M_KEEP}}) {
-        *im = juce::Image(juce::Image::SingleChannel, w, h, true);
+        *im = swtd::picture(juce::Image::SingleChannel, w, h, true);
         juce::Graphics g(*im);
         g.addTransform(juce::AffineTransform::scale(sc));
         gMask = mode;

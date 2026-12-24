@@ -9,6 +9,7 @@
 #include "ManualText.h"
 #include "PluginProcessor.h"
 #include "ui/Panel.h"
+#include "../common/SwtdPicture.h"
 
 class CollapseEditor : public juce::AudioProcessorEditor
 {
@@ -25,4 +26,5 @@ private:
     swtd::Tips tips{this, "collapse-vst", kTips};
     swtd::ValueEntry values{this, tips};
     swtd::HelpButton help{"collapse-vst"};
+    swtd::SoftWindow softWindow{*this};          /* Windows: drawn in software (SwtdPicture.h) */
 };
