@@ -1,7 +1,9 @@
 # Changes
 
 ## Unreleased
-- UNDO and REDO beside RESET, for steps, RESET and LOAD (Ctrl/Cmd + Z, with Shift to go forward). [minor] <!-- no-announce -->
+
+## 1.6
+- UNDO and REDO beside RESET, for steps, RESET and LOAD (Ctrl/Cmd + Z, with Shift to go forward). <!-- no-announce -->
 - In D4WN, BEAT shows the pattern: the physics stay the machine's - every hit still pushes its neighbours, drifts and bounces. <!-- no-announce -->
 
 ## 1.5
