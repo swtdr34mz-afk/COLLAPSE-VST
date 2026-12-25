@@ -1,0 +1,24 @@
+{
+  "swtdCard": 1,
+  "plugin": "COLLAPSE",
+  "shelf": "DRUM",
+  "kind": "drums",
+  "tile": {
+    "code": "CLP",
+    "name": "COLLAPSE",
+    "body": "#101418",
+    "accent": "#5de8e0"
+  },
+  "pitch": "none",
+  "beat": true,
+  "tip": {
+    "roles": [
+      "drums",
+      "weird"
+    ],
+    "genres": [
+      "weird"
+    ],
+    "text": "COLLAPSE builds drums out of physics - things fall, bounce and break."
+  }
+}

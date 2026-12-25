@@ -315,6 +315,7 @@ void CollapseProcessor::writeLink(juce::XmlElement &xml) const
 {
     const int cur = slotNow.load();
     std::vector<swtd::link::Pattern> ps;
+    std::vector<int> none;
     auto add = [&](int i, const pattern_t &p) {
         swtd::link::Pattern q;
         q.n = i; q.length = leadLength(p);
@@ -341,10 +342,15 @@ void CollapseProcessor::writeLink(juce::XmlElement &xml) const
         bool as = true;
         for (int t = 0; t < NINST; ++t)
             as = as && std::memcmp(p.tr[t].steps, f.tr[t].steps, sizeof f.tr[t].steps) == 0 && std::memcmp(p.tr[t].acc, f.tr[t].acc, sizeof f.tr[t].acc) == 0;
-        if (i != cur && !as && leadLength(p) > 0)
+        if (i == cur || as)
+            continue;
+        if (leadLength(p) > 0)
             add(i, p);
+        else
+            none.push_back(i);           /* (yours, but no grid can show it: a host must not write over it) */
     }
     swtd::link::whole(xml, true, ps);
+    swtd::link::taken(xml, none);
 }
 
 /* an instrument's steps in one of the patterns as the host has them now, or a pattern copied with its sound (audio thread, under
