@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- In D4WN: patterns of yours that BEAT can't show (tracks of 13 or 15 steps) are safe now. BEAT could take one for an empty pattern and write over it. <!-- no-announce -->
 
 ## 1.6
 - UNDO and REDO beside RESET, for steps, RESET and LOAD (Ctrl/Cmd + Z, with Shift to go forward). <!-- no-announce -->
