@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.7
 - In D4WN: patterns of yours that BEAT can't show (tracks of 13 or 15 steps) are safe now. BEAT could take one for an empty pattern and write over it. <!-- no-announce -->
 
 ## 1.6
